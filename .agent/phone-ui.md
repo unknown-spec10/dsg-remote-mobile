@@ -74,12 +74,17 @@ rename, queue item/edit, diff, commands, command-input, plus dialogs (question/a
 - A trailing `(recommended)` / `（推荐）` suffix is stripped from the label, shown as a
   **Recommended** badge, and preselected as the draft (first option for single-select, all for
   multi-select), so the batch can be submitted without touching it.
-- Single-select picks advance to the next question; `Next` / `Submit` labels follow the position,
-  and the footer button is disabled until the shown question is answered.
+- Single-select picks advance to the next question; `Next` / `Submit` labels follow the position.
+  Unlike the desktop card, the advance button is **not disabled** for an unanswered question:
+  clicking it is how the inline "select an option or enter a custom answer" error is reached, so
+  keyboard and screen-reader users are never stuck on a dead control.
 - The free-text row is an option-shaped row with an edit glyph (single) or checkbox (multi),
   an auto-growing `<textarea>` (Enter continues, Shift+Enter breaks a line), placeholder
-  "Type your answer". Typing on a single-select clears the picked option; picking an option clears
-  the text. Answer encoding is the protocol rule: single-select custom sends `selected: []`,
+  "Type your answer". Growth uses `field-sizing: content` where supported and a
+  `scrollHeight` fallback otherwise. Enter-to-continue prevents the default action *before*
+  checking `isComposing`/`keyCode 229`, so IME confirmation never inserts a stray newline.
+  Typing on a single-select clears the picked option; picking an option clears the text.
+  Answer encoding is the protocol rule: single-select custom sends `selected: []`,
   multi-select custom supplements `selected`.
 - `Skip` skips only the shown question (wire item `{ id, selected: [] }`), keeping the other
   drafts; on the last question it submits. Submitting validates the whole batch, jumps to the
@@ -90,6 +95,19 @@ rename, queue item/edit, diff, commands, command-input, plus dialogs (question/a
   intent never shows free text.
 - Settled cards keep the compact per-question answer summary (the desktop replays a paged
   read-only composer); a timed question that continues stays answerable through its `callId`.
+
+### Question card accessibility
+
+- The option group is a named `role="radiogroup"` / `role="group"` with native radios and
+  checkboxes kept in the accessibility tree (visually hidden, never replaced).
+- `aria-invalid` / `aria-describedby` on the group and the answer field follow the visible
+  feedback, and the message id is only referenced while it is shown.
+- Validation errors are announced once through a single polite page live region
+  (`#sr-announcer`), not by making each rebuilt feedback node a live region; the first control of
+  the failing question receives focus so its label and error are read together.
+- Step changes (auto-advance, pager, Next, Skip) move focus to the new question heading
+  (`tabindex="-1"`), and the chat scroller reserves `scroll-padding-block-end` so a focused answer
+  stays above the on-screen keyboard.
 
 Deliberate phone differences: the card lives in the transcript instead of taking over the
 composer, there is no minimize control, and timed countdown / "Take time" is not transported to

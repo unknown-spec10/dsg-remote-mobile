@@ -3114,6 +3114,7 @@
     if (S.conn !== 'online') {
       item.error = 'Cannot submit right now; try again in a moment.';
       refreshQuestionNode(item);
+      announceToScreenReader(item.error);
       return;
     }
     var frame = {
@@ -3131,6 +3132,7 @@
       item.status = 'pending';
       item.error = 'Could not send your answer.';
       refreshQuestionNode(item);
+      announceToScreenReader(item.error);
       updateTyping();
       return;
     }
@@ -3150,6 +3152,7 @@
       item.index = missing;
       item.error = 'Please complete this question first.';
       refreshQuestionNode(item);
+      focusQuestionError(item);
       return;
     }
     sendQuestionAnswer(item, buildQuestionAnswers(item));
@@ -3162,12 +3165,14 @@
     if (!answeredDraft(draft)) {
       item.error = 'Please select an option or enter a custom answer.';
       refreshQuestionNode(item);
+      focusQuestionError(item);
       return;
     }
     if (questionIndex(item) < item.questions.length - 1) {
       item.index = questionIndex(item) + 1;
       item.error = null;
       refreshQuestionNode(item);
+      focusQuestionStep(item);
       return;
     }
     submitQuestion(item);
@@ -3180,6 +3185,7 @@
     item.index = index;
     item.error = null;
     refreshQuestionNode(item);
+    focusQuestionStep(item);
   }
 
   /**
@@ -3198,6 +3204,7 @@
     if (questionIndex(item) < item.questions.length - 1) {
       item.index = questionIndex(item) + 1;
       refreshQuestionNode(item);
+      focusQuestionStep(item);
       return;
     }
     submitQuestion(item);
@@ -3213,6 +3220,7 @@
     if (S.conn !== 'online') {
       item.error = 'Cannot submit right now; try again in a moment.';
       refreshQuestionNode(item);
+      announceToScreenReader(item.error);
       return;
     }
     var frame = { type: 'question.cancel', sessionId: item.sessionId || S.activeSessionId, requestId: item.requestId };
@@ -3224,6 +3232,7 @@
       item.status = 'pending';
       item.error = 'Could not dismiss the question.';
       refreshQuestionNode(item);
+      announceToScreenReader(item.error);
     }
   }
 
@@ -4121,12 +4130,99 @@
     return item.error ? String(item.error) : '';
   }
 
+  function questionFeedbackId(item) {
+    return 'qf-' + String(item.id).replace(/[^a-zA-Z0-9_-]/g, '');
+  }
+
+  /**
+   * One polite live region for the page. A message that appears *because* the
+   * card was rebuilt is not reliably announced when the error node itself is
+   * the live region, so the text is set on this shared region instead.
+   */
+  var announceTimer = null;
+
+  function announceToScreenReader(message) {
+    if (!message) return;
+    var region = document.getElementById('sr-announcer');
+    if (!region) {
+      region = el('div', {
+        class: 'visually-hidden',
+        attrs: { id: 'sr-announcer', 'aria-live': 'polite', 'aria-atomic': 'true' }
+      });
+      document.body.appendChild(region);
+    }
+    clearTimeout(announceTimer);
+    region.textContent = '';
+    /* Let the field that receives focus finish announcing itself first. */
+    announceTimer = setTimeout(function () {
+      region.textContent = String(message);
+    }, 500);
+  }
+
+  /**
+   * Keep aria-invalid/aria-describedby in sync with the visible feedback, and
+   * reference the message only while it is shown (text referenced by
+   * aria-describedby is read even when hidden).
+   */
+  function syncQuestionErrorState(item, root) {
+    if (!item || !root) return;
+    var feedback = root.querySelector('[data-q-feedback]');
+    var message = feedback ? String(feedback.textContent || '') : '';
+    var invalid = message.length > 0;
+    ['q-options', 'q-custom-input'].forEach(function (className) {
+      var node = root.querySelector('.' + className);
+      if (!node) return;
+      node.setAttribute('aria-invalid', invalid ? 'true' : 'false');
+      if (invalid) node.setAttribute('aria-describedby', feedback.id);
+      else node.removeAttribute('aria-describedby');
+    });
+  }
+
+  /** Failed validation: focus the first control of the shown question and announce once. */
+  function focusQuestionError(item) {
+    if (!item || !item.node) return;
+    var message = questionFeedback(item);
+    if (!message) return;
+    var target =
+      item.node.querySelector('.q-option .q-input') ||
+      item.node.querySelector('.q-custom-input');
+    if (target && typeof target.focus === 'function') {
+      try {
+        target.focus({ preventScroll: true });
+      } catch (err) {
+        target.focus();
+      }
+    }
+    announceToScreenReader(message);
+  }
+
+  /** A dynamic step change: move focus to the new question's heading. */
+  function focusQuestionStep(item) {
+    if (!item || !item.node) return;
+    var heading = item.node.querySelector('.q-label');
+    if (!heading || typeof heading.focus !== 'function') return;
+    try {
+      heading.focus({ preventScroll: true });
+    } catch (err) {
+      heading.focus();
+    }
+  }
+
   function isComposingKey(event) {
     return !!event.isComposing || event.keyCode === 229;
   }
 
+  var FIELD_SIZING_SUPPORTED = (function () {
+    try {
+      return typeof CSS !== 'undefined' && typeof CSS.supports === 'function' &&
+        CSS.supports('field-sizing', 'content');
+    } catch (err) {
+      return false;
+    }
+  })();
+
   function autoGrowAnswer(input) {
-    if (!input) return;
+    if (!input || FIELD_SIZING_SUPPORTED) return;
     input.style.height = 'auto';
     var next = Math.min(input.scrollHeight || 0, 168);
     input.style.height = (next > 0 ? next : 0) + 'px';
@@ -4251,11 +4347,12 @@
     draft.skipped = false;
     item.error = null;
     /* A single-select pick moves on to the next question. */
-    if (q.multiSelect !== true && questionIndex(item) < item.questions.length - 1) {
-      item.index = questionIndex(item) + 1;
-    }
+    var advanced =
+      q.multiSelect !== true && questionIndex(item) < item.questions.length - 1;
+    if (advanced) item.index = questionIndex(item) + 1;
     haptic(6);
     refreshQuestionNode(item);
+    if (advanced) focusQuestionStep(item);
   }
 
   function draftCustomAnswer(item, q, value) {
@@ -4329,8 +4426,11 @@
       autoGrowAnswer(input);
     });
     input.addEventListener('keydown', function (event) {
-      if (event.key !== 'Enter' || event.shiftKey || isComposingKey(event)) return;
+      if (event.key !== 'Enter' || event.shiftKey) return;
+      /* Prevent the newline/default action even when an IME is confirming a
+         candidate; only then skip the submit. */
       event.preventDefault();
+      if (isComposingKey(event)) return;
       continueQuestion(item);
     });
     row.appendChild(input);
@@ -4342,7 +4442,13 @@
 
   function renderQuestionBlock(item, q) {
     var block = el('div', { class: 'q-block' });
-    block.appendChild(el('p', { class: 'q-label', text: q.question || 'Question' }));
+    block.appendChild(
+      el('p', {
+        class: 'q-label',
+        attrs: { tabindex: '-1' },
+        text: q.question || 'Question'
+      })
+    );
     if (q.detail) {
       var detail = el('div', { class: 'q-detail md' });
       detail.appendChild(renderMarkdown(q.detail, {}));
@@ -4446,7 +4552,7 @@
   function renderQuestionFeedback(item) {
     return el('p', {
       class: 'question-feedback',
-      attrs: { role: 'status', 'data-q-feedback': '1' },
+      attrs: { id: questionFeedbackId(item), 'data-q-feedback': '1' },
       text: questionFeedback(item)
     });
   }
@@ -4454,7 +4560,6 @@
   function renderQuestionFoot(item) {
     var index = questionIndex(item);
     var last = index >= item.questions.length - 1;
-    var draft = currentDraft(item);
     var locked = item.status !== 'pending';
     var foot = el('div', { class: 'question-foot' });
     foot.appendChild(renderQuestionPager(item));
@@ -4474,7 +4579,9 @@
       attrs: { type: 'button', 'data-q-submit': '1' },
       text: last ? 'Submit' : 'Next'
     });
-    advance.disabled = locked || !answeredDraft(draft);
+    /* An unanswered question must not disable the button: the click is how the
+       user (and a screen reader) reaches the inline validation message. */
+    advance.disabled = locked;
     advance.addEventListener('click', function () {
       continueQuestion(item);
     });
@@ -4495,11 +4602,12 @@
     var next = item.node.querySelector('[data-q-next]');
     if (next) next.disabled = locked || last;
     var advance = item.node.querySelector('[data-q-submit]');
-    if (advance) advance.disabled = locked || !answeredDraft(draft);
+    if (advance) advance.disabled = locked;
     var skip = item.node.querySelector('[data-q-skip]');
     if (skip) skip.disabled = locked;
     var feedback = item.node.querySelector('[data-q-feedback]');
     if (feedback) feedback.textContent = questionFeedback(item);
+    syncQuestionErrorState(item, item.node);
     var custom = item.node.querySelector('.q-custom');
     if (custom && q && draft) {
       var hasText = String(draft.custom || '').trim() !== '';
@@ -4735,6 +4843,7 @@
         wrap.appendChild(renderQuestionBlock(item, current));
         wrap.appendChild(renderQuestionFoot(item));
       }
+      syncQuestionErrorState(item, wrap);
     } else if (waiting) {
       var pendingReview = planReviewOf(item);
       if (pendingReview) {

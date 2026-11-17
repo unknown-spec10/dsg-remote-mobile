@@ -223,6 +223,19 @@ button {
   letter-spacing: -0.01em;
 }
 
+/* Visually hidden but present for assistive technology (live region, labels). */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
 :focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
@@ -900,6 +913,8 @@ button {
   overflow-y: auto;
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
+  /* Keep a focused answer above the on-screen keyboard. */
+  scroll-padding-block-end: 36vh;
   overscroll-behavior: contain;
   scrollbar-width: none;
 }
@@ -2299,7 +2314,10 @@ button {
 
 .q-custom:focus-within {
   border-color: var(--border-strong);
-  box-shadow: 0 0 0 3px var(--pill-soft);
+  /* The textarea suppresses its own outline; the row carries a high-contrast
+     focus ring instead so keyboard focus never disappears. */
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 .q-custom-glyph {
@@ -2336,6 +2354,10 @@ button {
   width: 100%;
   min-height: 24px;
   max-height: 168px;
+  height: auto;
+  /* Progressive enhancement: grow with the content, capped by max-height.
+     The JS fallback (scrollHeight) runs only where this is unsupported. */
+  field-sizing: content;
   padding: 2px 0;
   border: 0;
   background: transparent;

@@ -239,10 +239,35 @@ try {
   check('q2 checkboxes', second.checkboxes, 3)
   check('q2 no radios', second.radios, 0)
   check('q2 advance label', second.advance, 'Submit')
-  check('q2 submit disabled while unanswered', second.advanceDisabled, true)
+  check('q2 submit stays enabled while unanswered', second.advanceDisabled, false)
   check('q2 pager next disabled', second.pagerNextDisabled, true)
   check('q2 pager prev enabled', second.pagerPrevDisabled, false)
   await shot('question-2-multiselect.png')
+
+  // --- Validation is reachable: an enabled advance reports the missing answer -
+  await evaluate(`(() => {
+    const list = document.querySelectorAll('.question.is-pending');
+    const card = list[list.length - 1];
+    card.querySelector('[data-q-submit]').click();
+  })()`)
+  await sleep(750)
+  const unanswered = await evaluate(`(() => {
+    const list = document.querySelectorAll('.question.is-pending');
+    const card = list[list.length - 1];
+    const feedback = card.querySelector('[data-q-feedback]');
+    return {
+      feedback: feedback?.textContent,
+      groupInvalid: card.querySelector('.q-options')?.getAttribute('aria-invalid'),
+      describedBy: card.querySelector('.q-options')?.getAttribute('aria-describedby') === feedback?.id,
+      focusIsOption: !!document.activeElement && document.activeElement.classList.contains('q-input'),
+      announced: document.getElementById('sr-announcer')?.textContent,
+    };
+  })()`)
+  check('unanswered advance shows the error', unanswered.feedback, 'Please select an option or enter a custom answer.')
+  check('error marks the group invalid', unanswered.groupInvalid, 'true')
+  check('error is described by the feedback', unanswered.describedBy, true)
+  check('error focuses the first option', unanswered.focusIsOption, true)
+  check('error is announced politely', unanswered.announced, 'Please select an option or enter a custom answer.')
 
   // --- Back to question 1: single-select custom clears the choice -----------
   await evaluate(`(() => {
@@ -257,12 +282,20 @@ try {
     const area = card.querySelector('.q-custom-input');
     area.value = 'Custom answer';
     area.dispatchEvent(new Event('input', { bubbles: true }));
+    const baseHeight = area.getBoundingClientRect().height;
+    area.value = 'Custom answer\\nsecond line\\nthird line\\nfourth line';
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+    const grownHeight = area.getBoundingClientRect().height;
+    area.value = 'Custom answer';
+    area.dispatchEvent(new Event('input', { bubbles: true }));
     return {
       pager: card.querySelector('.question-pager-text')?.textContent,
       selected: card.querySelectorAll('.q-option.is-selected').length,
       advanceDisabled: card.querySelector('[data-q-submit]')?.disabled,
       hasText: card.querySelector('.q-custom')?.classList.contains('has-text'),
       yielded: card.querySelector('.q-custom')?.classList.contains('is-yielded'),
+      baseHeight,
+      grownHeight,
     };
   })()`)
   check('back pager', back.pager, '1 / 2')
@@ -270,6 +303,7 @@ try {
   check('custom enables advance', back.advanceDisabled, false)
   check('custom row marked typed', back.hasText, true)
   check('custom row not yielded', back.yielded, false)
+  check('answer field grows with content', back.grownHeight > back.baseHeight, true)
   await shot('question-1-custom.png')
 
   // --- Next, pick a check, skip the last question -> send the batch ---------
@@ -334,19 +368,22 @@ try {
     const card = list[list.length - 1];
     card.querySelector('[data-q-skip]').click();
   })()`)
-  await sleep(350)
+  await sleep(750)
   const validation = await evaluate(`(() => {
     const list = document.querySelectorAll('.question.is-pending');
     const card = list[list.length - 1];
+    const feedback = card.querySelector('[data-q-feedback]');
     return {
       pager: card.querySelector('.question-pager-text')?.textContent,
-      feedback: card.querySelector('[data-q-feedback]')?.textContent,
-      feedbackRole: card.querySelector('[data-q-feedback]')?.getAttribute('role'),
+      feedback: feedback?.textContent,
+      groupInvalid: card.querySelector('.q-options')?.getAttribute('aria-invalid'),
+      announced: document.getElementById('sr-announcer')?.textContent,
     };
   })()`)
   check('skip validation jumps to first incomplete', validation.pager, '1 / 2')
   check('skip validation feedback', validation.feedback, 'Please complete this question first.')
-  check('feedback is a live region', validation.feedbackRole, 'status')
+  check('skip validation marks the group invalid', validation.groupInvalid, 'true')
+  check('skip validation announces the error', validation.announced, 'Please complete this question first.')
   await shot('question-validation.png')
 
   // --- Dismiss the request with the close control ---------------------------

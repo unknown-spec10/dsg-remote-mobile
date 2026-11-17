@@ -18,7 +18,7 @@
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <!-- Theme resolution lives in app.js: the Host serves a strict
        script-src 'self' CSP, so this page intentionally carries no inline script. -->
-  <link rel="stylesheet" href="/styles.css?v=22">
+  <link rel="stylesheet" href="/styles.css?v=23">
 </head>
 <body>
   <!-- Icon sprite: kept inline so the SPA stays a single network round-trip and
@@ -366,7 +366,8 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <noscript><p class="noscript">DSH Remote needs JavaScript enabled.</p></noscript>
-  <script src="/app.js?v=22" defer></script>
+  <div id="sr-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+  <script src="/app.js?v=23" defer></script>
 </body>
 </html>
 

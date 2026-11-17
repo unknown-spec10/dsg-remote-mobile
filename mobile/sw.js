@@ -11,11 +11,11 @@
  */
 'use strict';
 
-var CACHE = 'dsh-remote-v22';
+var CACHE = 'dsh-remote-v23';
 var PRECACHE = [
   '/',
-  '/app.js?v=22',
-  '/styles.css?v=22',
+  '/app.js?v=23',
+  '/styles.css?v=23',
   '/manifest.webmanifest',
   '/favicon.svg',
   '/icons/icon-192.png',
