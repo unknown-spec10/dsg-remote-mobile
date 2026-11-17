@@ -622,11 +622,16 @@ export function createBridge(ctx, options = {}) {
   /**
    * Validate an answer batch against its questions and fill skipped items with
    * the documented blank answer `{ id, selected: [] }` (desktop Skip semantics).
+   *
+   * The single-select rule is enforced here too: `custom` overrides the chosen
+   * label, so a batch carrying both (an older cached SPA, or a future client)
+   * still reaches the agent in the documented shape.
    */
   function normalizeAnswerBatch(answers, questions) {
     if (!Array.isArray(answers)) throw new Error('answers must be an array');
     const known = new Set(questions.map((question) => question.id));
-    const byId = new Map();
+    const byId = new Map(questions.map((question) => [question.id, question]));
+    const entries = new Map();
     for (const item of answers) {
       if (!isPlainObject(item) || typeof item.id !== 'string') throw new Error('every answer needs an id');
       if (!known.has(item.id)) throw new Error(`unknown answer id ${item.id}`);
@@ -635,10 +640,14 @@ export function createBridge(ctx, options = {}) {
         : [];
       const entry = { id: item.id, selected };
       if (typeof item.custom === 'string' && item.custom.length > 0) entry.custom = item.custom;
-      byId.set(item.id, entry);
+      const question = byId.get(item.id);
+      if (question !== undefined && question.multiSelect !== true && entry.custom !== undefined) {
+        entry.selected = [];
+      }
+      entries.set(item.id, entry);
     }
-    if (byId.size !== answers.length) throw new Error('duplicate answer ids');
-    return { answers: questions.map((question) => byId.get(question.id) ?? { id: question.id, selected: [] }) };
+    if (entries.size !== answers.length) throw new Error('duplicate answer ids');
+    return { answers: questions.map((question) => entries.get(question.id) ?? { id: question.id, selected: [] }) };
   }
 
   /** Read the `answers` array out of a downstream answer object. */
@@ -1667,6 +1676,7 @@ export function createBridge(ctx, options = {}) {
 
     const wait = isPlainObject(request.wait) ? request.wait : undefined;
     const callId = wait !== undefined && typeof wait.callId === 'string' ? wait.callId : null;
+    const timedWait = wait !== undefined && wait.timed === true;
     const requestId = newId();
     const signal = request.signal;
     const configuredHandoff = Number(opts.questionHandoffMs);
@@ -1721,7 +1731,15 @@ export function createBridge(ctx, options = {}) {
 
       const onAbort = () => {
         if (settled) return;
-        emit('onQuestionResolved', { sessionId, requestId, callId, answers: null, outcome: 'declined' });
+        // A timed question whose foreground window closed is continued, not
+        // declined: the Host still accepts an answer through the call id.
+        emit('onQuestionResolved', {
+          sessionId,
+          requestId,
+          callId,
+          answers: null,
+          outcome: timedWait && callId !== null ? 'continued' : 'declined',
+        });
         finish(undefined);
       };
 
@@ -2924,6 +2942,29 @@ export function createBridge(ctx, options = {}) {
       } catch (error) {
         log.warn(`answerQuestion failed: ${errorMessage(error)}`);
         return failure(error);
+      }
+    },
+
+    /**
+     * Dismiss a pending question from the phone, matching the desktop card's
+     * close control: the Host waterfall settles without an answer batch instead
+     * of receiving an all-blank one.
+     *
+     * @param {object} payload - `{ requestId? , callId? }`
+     * @returns true when a live request was dismissed; false when it is gone.
+     */
+    async cancelQuestion(payload) {
+      try {
+        const requestId = typeof payload?.requestId === 'string' ? payload.requestId : undefined;
+        if (requestId === undefined) return false;
+        const pending = pendingQuestions.get(requestId);
+        if (pending === undefined) return false;
+        if (typeof pending.cancel !== 'function') return false;
+        pending.cancel();
+        return true;
+      } catch (error) {
+        log.warn(`cancelQuestion failed: ${errorMessage(error)}`);
+        return false;
       }
     },
 

@@ -50,7 +50,10 @@ the desktop-style project grouping, the chat surface and the Host command palett
 - **Approvals and questions** — approvals surface as cards with a bounded, secret-scrubbed
   preview of the command or file write/edit when the bridge saw the tool call; per-device
   "can approve" control lives in the desktop pairing panel. `ask_user_question` renders as a
-  native question card and answers the waiting tool.
+  question card that follows the desktop composer's flow: one question per card with a pager,
+  numbered or checkbox options, a "Recommended" badge and preselection, a free-text answer,
+  per-question Skip, and inline completion feedback. Plan-review requests render as an
+  Approve / Request changes decision.
 - **Activity** — live tool cards, and the session's changed files with unified diffs for text
   files (live sessions only).
 - **Context meter** — used/window tokens with an estimated badge when the Host has no usage

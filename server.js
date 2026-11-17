@@ -2207,6 +2207,20 @@ export class RemoteMobileServer {
         }
         return
       }
+      case 'question.cancel': {
+        const requestId = typeof frame.requestId === 'string' ? frame.requestId : undefined
+        if (requestId === undefined) throw new Error('requestId required')
+        const result = await this.callBridgeResult('cancelQuestion', {
+          requestId,
+          callId: typeof frame.callId === 'string' ? frame.callId : undefined,
+        })
+        if (!result.ok || result.value !== true) {
+          peer.sendObject({ type: 'error', code: 'not-found', message: 'the question is no longer open' })
+          return
+        }
+        this.appendDebug(`question.cancel req=${requestId}`)
+        return
+      }
       case 'model.list': {
         const models = await this.callBridge('listModels')
         peer.sendObject({ type: 'models', catalog: models?.catalog ?? [], current: models?.current ?? null })

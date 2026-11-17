@@ -2307,16 +2307,52 @@
           description: opt.description ? String(opt.description) : ''
         });
       });
-      out.push({
+      var question = {
         id: id,
         question: raw.question ? String(raw.question) : '',
         header: raw.header ? String(raw.header) : '',
         detail: raw.detail ? String(raw.detail) : '',
-        multiSelect: !!raw.multiSelect,
+        multiSelect: raw.multiSelect === true || raw.multi_select === true,
         options: options
-      });
+      };
+      if (raw.intent && typeof raw.intent === 'object') {
+        question.intent = {
+          kind: raw.intent.kind ? String(raw.intent.kind) : '',
+          approve: raw.intent.approve ? String(raw.intent.approve) : '',
+          reject: raw.intent.reject ? String(raw.intent.reject) : '',
+          always: raw.intent.always ? String(raw.intent.always) : ''
+        };
+      }
+      out.push(question);
     });
     return out;
+  }
+
+  /**
+   * The desktop composer strips a trailing "(recommended)" / "（推荐）" marker
+   * from an option label and shows it as a badge instead; the answer value
+   * keeps the original label.
+   */
+  var QUESTION_RECOMMENDED_SUFFIX = /\s*(?:\((?:recommended|推荐)\)|（(?:recommended|推荐)）)\s*$/i;
+
+  function parseRecommendedLabel(label) {
+    var text = String(label === null || label === undefined ? '' : label);
+    if (QUESTION_RECOMMENDED_SUFFIX.test(text)) {
+      return { label: text.replace(QUESTION_RECOMMENDED_SUFFIX, ''), recommended: true };
+    }
+    return { label: text, recommended: false };
+  }
+
+  /* Implicit draft selection the desktop still submits: every marked choice of
+     a multi-select question, or a marked first choice of a single-select one. */
+  function recommendedOptions(q) {
+    var labels = (q && q.options ? q.options : []).map(function (opt) {
+      return opt.label;
+    });
+    var candidates = q && q.multiSelect === true ? labels : labels.slice(0, 1);
+    return candidates.filter(function (label) {
+      return parseRecommendedLabel(label).recommended;
+    });
   }
 
   function normalizeAnswers(list) {
@@ -2374,6 +2410,9 @@
     if (parsed === null || parsed === undefined) return null;
     var outcome = null;
     var list = null;
+    /* A timed call whose foreground window closed records `{ pending: true }`;
+       it is still answerable through the call id, not an answered question. */
+    var pending = !!(parsed && typeof parsed === 'object' && parsed.pending === true);
     if (Array.isArray(parsed)) {
       list = parsed;
     } else if (parsed && Array.isArray(parsed.answers)) {
@@ -2384,23 +2423,68 @@
     } else if (parsed && typeof parsed === 'object' && parsed.outcome) {
       outcome = String(parsed.outcome);
     }
-    return { answers: normalizeAnswers(list), outcome: outcome };
+    return { answers: normalizeAnswers(list), outcome: outcome, pending: pending };
+  }
+
+  /**
+   * One draft per question. A recommended option starts selected so the card
+   * reflects the recommendation even before the user touches it, exactly as the
+   * desktop composer does. `skipped` is the explicit per-question skip the wire
+   * encodes as `{ id, selected: [] }`.
+   */
+  function emptyQuestionDraft(q) {
+    return { selected: recommendedOptions(q), custom: '', skipped: false };
   }
 
   function newQuestionDraft(questions) {
     var draft = {};
-    questions.forEach(function (q) {
-      draft[q.id] = { selected: [], custom: '' };
+    (questions || []).forEach(function (q) {
+      draft[q.id] = emptyQuestionDraft(q);
     });
     return draft;
   }
 
-  function ensureQuestionDraft(item, questionId) {
+  function ensureQuestionDraft(item, q) {
     if (!item.draft) item.draft = {};
-    if (!item.draft[questionId]) {
-      item.draft[questionId] = { selected: [], custom: '' };
+    if (!item.draft[q.id]) item.draft[q.id] = emptyQuestionDraft(q);
+    return item.draft[q.id];
+  }
+
+  function answeredDraft(draft) {
+    return !!(
+      draft &&
+      ((draft.selected && draft.selected.length) ||
+        String(draft.custom || '').trim())
+    );
+  }
+
+  function completedDraft(draft) {
+    return !!draft && (answeredDraft(draft) || draft.skipped === true);
+  }
+
+  function questionIndex(item) {
+    var count = item.questions.length;
+    var index = typeof item.index === 'number' ? item.index : 0;
+    if (!Number.isFinite(index) || index < 0) index = 0;
+    if (index > count - 1) index = count - 1;
+    return count > 0 ? index : 0;
+  }
+
+  function currentQuestion(item) {
+    return item.questions[questionIndex(item)] || null;
+  }
+
+  function currentDraft(item) {
+    var q = currentQuestion(item);
+    return q ? ensureQuestionDraft(item, q) : null;
+  }
+
+  /* The first question the user has neither answered nor skipped, or -1. */
+  function firstIncompleteQuestion(item) {
+    for (var i = 0; i < item.questions.length; i += 1) {
+      if (!completedDraft(ensureQuestionDraft(item, item.questions[i]))) return i;
     }
-    return item.draft[questionId];
+    return -1;
   }
 
   function isQuestionReady(item) {
@@ -2513,6 +2597,10 @@
       title: frame.title || '',
       questions: questions,
       draft: newQuestionDraft(questions),
+      index: 0,
+      error: null,
+      continued: false,
+      showPlan: false,
       status: 'pending',
       outcome: null,
       resolvedAnswers: null,
@@ -2538,11 +2626,16 @@
       questions.forEach(function (q) {
         var prior = item.draft && item.draft[q.id];
         nextDraft[q.id] = prior
-          ? { selected: prior.selected.slice(), custom: prior.custom || '' }
-          : { selected: [], custom: '' };
+          ? {
+              selected: prior.selected.slice(),
+              custom: prior.custom || '',
+              skipped: prior.skipped === true
+            }
+          : emptyQuestionDraft(q);
       });
       item.questions = questions;
       item.draft = nextDraft;
+      item.index = questionIndex(item);
     }
     if (!isQuestionReady(item)) {
       item.status = 'pending';
@@ -2585,9 +2678,12 @@
     var answer = answerForQuestion(item, question, index);
     if (!answer) {
       if (item.outcome === 'declined') return 'Skipped';
-      if (item.outcome === 'unavailable') return 'No answer';
+      if (item.outcome === 'unavailable' || item.outcome === 'continued') return 'No answer';
       var draft = item.draft && item.draft[question.id];
-      if (draft) {
+      if (draft && draft.skipped === true) return 'Skipped';
+      /* Only a live draft can stand in for a missing record; a settled card's
+         implicit recommended preselection is not what the user answered. */
+      if (draft && !item.readOnly) {
         var parts = [];
         if (draft.selected && draft.selected.length) {
           parts.push(draft.selected.join(', '));
@@ -2604,7 +2700,7 @@
       selected.push(answer.selected.join(', '));
     }
     if (answer.custom) selected.push('Other: ' + answer.custom);
-    return selected.length ? selected.join(' · ') : 'Answered';
+    return selected.length ? selected.join(' · ') : 'Skipped';
   }
 
   function formatAnswersText(item) {
@@ -2625,30 +2721,30 @@
     return lines.join('\n\n');
   }
 
-  function hasDraftAnswer(item) {
-    for (var i = 0; i < item.questions.length; i++) {
-      var draft = item.draft && item.draft[item.questions[i].id];
-      if (!draft) continue;
-      if ((draft.selected && draft.selected.length) || String(draft.custom || '').trim()) {
-        return true;
-      }
-    }
-    return false;
-  }
-
+  /**
+   * Build the wire batch exactly as the desktop composer does:
+   * - a skipped question is the documented blank answer `{ id, selected: [] }`;
+   * - a single-select custom answer *replaces* the selected label (`selected: []`),
+   *   a multi-select custom answer supplements it;
+   * - a single-select option answer never carries leftover custom text.
+   * Every question appears in the batch, so a partially answered request can no
+   * longer be submitted as "the rest skipped".
+   */
   function buildQuestionAnswers(item) {
-    var answers = [];
-    item.questions.forEach(function (q) {
-      var draft = item.draft && item.draft[q.id];
-      if (!draft) return;
-      var selected = (draft.selected || []).slice();
+    return item.questions.map(function (q) {
+      var draft = ensureQuestionDraft(item, q);
+      if (draft.skipped === true) return { id: q.id, selected: [] };
       var custom = String(draft.custom || '').trim();
-      if (!selected.length && !custom) return;
-      var answer = { id: q.id, selected: selected };
-      if (custom) answer.custom = custom;
-      answers.push(answer);
+      var selected = (draft.selected || []).slice();
+      if (custom) {
+        return {
+          id: q.id,
+          selected: q.multiSelect === true ? selected : [],
+          custom: custom
+        };
+      }
+      return { id: q.id, selected: selected };
     });
-    return answers;
   }
 
   function sessionLabelFor(sessionId) {
@@ -2964,8 +3060,30 @@
     var item = findQuestionItem(frame.requestId || null, frame.callId || null);
     if (!item) return;
     var outcome = frame.outcome;
-    if (outcome !== 'answered' && outcome !== 'declined' && outcome !== 'unavailable') {
+    if (
+      outcome !== 'answered' &&
+      outcome !== 'declined' &&
+      outcome !== 'unavailable' &&
+      outcome !== 'continued'
+    ) {
       outcome = 'unavailable';
+    }
+    /* A timed question whose foreground window closed is still answerable
+       through the call id; the desktop keeps that card open too. */
+    if (outcome === 'continued' && item.callId) {
+      var wasWaiting = item.status === 'waiting' || item.status === 'submitting';
+      item.status = 'pending';
+      item.outcome = null;
+      item.readOnly = false;
+      item.continued = true;
+      item.error = wasWaiting
+        ? 'The answer did not arrive before work continued; submit it again.'
+        : null;
+      registerQuestion(item);
+      if (item.node) refreshQuestionNode(item);
+      syncQuestionActivity(item);
+      if (wasWaiting) toast('Work continued — submit your answer to send it.');
+      return;
     }
     item.status = outcome;
     item.outcome = outcome;
@@ -2985,16 +3103,17 @@
       outcome === 'answered'
         ? 'Answers sent to Harness.'
         : outcome === 'declined'
-          ? 'Question skipped.'
+          ? 'Question declined.'
           : 'Moved to the desktop to answer.'
     );
     if (S.pinned) scrollToBottom(false);
   }
 
-  function sendQuestionAnswer(item, answers, skipping) {
+  function sendQuestionAnswer(item, answers) {
     if (!item || item.status !== 'pending') return;
     if (S.conn !== 'online') {
-      toast('Still reconnecting — try again in a moment.');
+      item.error = 'Cannot submit right now; try again in a moment.';
+      refreshQuestionNode(item);
       return;
     }
     var frame = {
@@ -3004,35 +3123,108 @@
     };
     if (item.requestId) frame.requestId = item.requestId;
     if (item.callId) frame.callId = item.callId;
+    item.error = null;
     item.status = 'waiting';
-    item.skipped = !!skipping;
     refreshQuestionNode(item);
     updateTyping();
     if (!sendFrame(frame)) {
       item.status = 'pending';
-      item.skipped = false;
+      item.error = 'Could not send your answer.';
       refreshQuestionNode(item);
       updateTyping();
-      toast('Could not send your answer.');
       return;
     }
-    haptic(skipping ? 8 : 10);
+    haptic(10);
     if (S.pinned) scrollToBottom(false);
   }
 
+  /**
+   * Validate the whole batch before sending, like the desktop composer: the
+   * first question that is neither answered nor explicitly skipped becomes the
+   * shown question with an inline error instead of being silently skipped.
+   */
   function submitQuestion(item) {
     if (!item || !isQuestionReady(item) || item.status !== 'pending') return;
-    var answers = buildQuestionAnswers(item);
-    if (!answers.length) {
-      toast('Choose an option or type an answer first.');
+    var missing = firstIncompleteQuestion(item);
+    if (missing >= 0) {
+      item.index = missing;
+      item.error = 'Please complete this question first.';
+      refreshQuestionNode(item);
       return;
     }
-    sendQuestionAnswer(item, answers, false);
+    sendQuestionAnswer(item, buildQuestionAnswers(item));
   }
 
+  /** The footer button: advance through the batch, submitting on the last one. */
+  function continueQuestion(item) {
+    if (!item || !isQuestionReady(item) || item.status !== 'pending') return;
+    var draft = currentDraft(item);
+    if (!answeredDraft(draft)) {
+      item.error = 'Please select an option or enter a custom answer.';
+      refreshQuestionNode(item);
+      return;
+    }
+    if (questionIndex(item) < item.questions.length - 1) {
+      item.index = questionIndex(item) + 1;
+      item.error = null;
+      refreshQuestionNode(item);
+      return;
+    }
+    submitQuestion(item);
+  }
+
+  function goQuestion(item, delta) {
+    if (!item || !isQuestionReady(item) || item.status !== 'pending') return;
+    var index = questionIndex(item) + delta;
+    if (index < 0 || index > item.questions.length - 1) return;
+    item.index = index;
+    item.error = null;
+    refreshQuestionNode(item);
+  }
+
+  /**
+   * Skip only the question on screen, keeping every other draft. On the last
+   * question this submits the batch (the desktop does the same).
+   */
   function skipQuestion(item) {
     if (!item || !isQuestionReady(item) || item.status !== 'pending') return;
-    sendQuestionAnswer(item, [], true);
+    var q = currentQuestion(item);
+    if (!q) return;
+    var draft = ensureQuestionDraft(item, q);
+    draft.selected = [];
+    draft.custom = '';
+    draft.skipped = true;
+    item.error = null;
+    if (questionIndex(item) < item.questions.length - 1) {
+      item.index = questionIndex(item) + 1;
+      refreshQuestionNode(item);
+      return;
+    }
+    submitQuestion(item);
+  }
+
+  /**
+   * Dismiss the whole request, matching the desktop card's close control: the
+   * Host rejects the question instead of receiving a blank answer.
+   */
+  function cancelQuestion(item) {
+    if (!item || !isQuestionReady(item) || item.status !== 'pending') return;
+    if (!item.requestId) return;
+    if (S.conn !== 'online') {
+      item.error = 'Cannot submit right now; try again in a moment.';
+      refreshQuestionNode(item);
+      return;
+    }
+    var frame = { type: 'question.cancel', sessionId: item.sessionId || S.activeSessionId, requestId: item.requestId };
+    if (item.callId) frame.callId = item.callId;
+    item.error = null;
+    item.status = 'waiting';
+    refreshQuestionNode(item);
+    if (!sendFrame(frame)) {
+      item.status = 'pending';
+      item.error = 'Could not dismiss the question.';
+      refreshQuestionNode(item);
+    }
   }
 
   function onSessionStatus(frame) {
@@ -3078,8 +3270,34 @@
     renderHeader();
   }
 
+  /**
+   * A rejected answer must not leave the card stuck on "Waiting for Harness…":
+   * re-arm the same draft with an inline error, like the desktop composer does
+   * when its send fails.
+   */
+  function revertWaitingQuestion(message) {
+    var waiting = null;
+    S.questions.forEach(function (item) {
+      if (item && (item.status === 'waiting' || item.status === 'submitting')) waiting = item;
+    });
+    if (!waiting) return false;
+    waiting.status = 'pending';
+    waiting.error = message || 'The answer did not arrive; try again.';
+    if (waiting.node) refreshQuestionNode(waiting);
+    updateTyping();
+    return true;
+  }
+
   function onServerError(frame) {
     var message = frame.message || 'The Harness reported an error.';
+    if (
+      /question/i.test(message) &&
+      (frame.code === 'not-found' || frame.code === 'bad-request' || frame.code === 'internal')
+    ) {
+      if (revertWaitingQuestion(frame.code === 'not-found' ? 'This question is no longer open.' : message)) {
+        return;
+      }
+    }
     if (frame.code === 'unavailable' && (S.search.inFlight || S.search.activeQuery)) {
       /* Content search is disabled on this deployment: stay on the local
          filter and explain once per session. */
@@ -3275,11 +3493,17 @@
       if (rawQuestionPayload && hasQuestionPayload) {
         var historyQuestions = normalizeQuestions(rawQuestionPayload.questions);
         var parsedHistory = parseQuestionOutput(raw.output);
+        var historyPending =
+          !!parsedHistory && parsedHistory.pending === true && !!raw.callId;
         var historyOutcome = raw.ok === false
           ? 'unavailable'
-          : parsedHistory && parsedHistory.outcome === 'declined'
-            ? 'declined'
-            : 'answered';
+          : historyPending
+            ? 'pending'
+            : parsedHistory && parsedHistory.outcome === 'declined'
+              ? 'declined'
+              : parsedHistory && parsedHistory.outcome === 'unavailable'
+                ? 'unavailable'
+                : 'answered';
         return {
           kind: 'question',
           id: raw.id || 'tool:' + (raw.callId || ts),
@@ -3289,11 +3513,16 @@
           title: raw.title || '',
           questions: historyQuestions,
           draft: newQuestionDraft(historyQuestions),
+          index: 0,
+          error: null,
+          continued: historyPending,
+          showPlan: false,
           status: historyOutcome,
-          outcome: historyOutcome,
+          outcome: historyOutcome === 'pending' ? null : historyOutcome,
           resolvedAnswers: parsedHistory ? parsedHistory.answers : null,
           rawOutput: raw.output == null ? '' : String(raw.output).slice(0, MAX_TOOL_OUTPUT),
-          readOnly: true,
+          readOnly: historyOutcome !== 'pending',
+          fromHistory: true,
           ts: ts
         };
       }
@@ -3487,6 +3716,14 @@
     var usedPreviewUrls = usedMessagePreviewUrls(list);
     oldPreviewUrls.forEach(function (url) {
       if (!usedPreviewUrls[url]) revokePreviewObjectUrl(url);
+    });
+
+    /* A continued question rebuilt from history stays answerable, so register
+       it: error recovery and the notice bar both look it up there. */
+    list.forEach(function (message) {
+      if (message.kind === 'question' && isQuestionReady(message)) {
+        registerQuestion(message);
+      }
     });
 
     S.messages = list;
@@ -3880,9 +4117,69 @@
     return el('span', { class: 'question-status ' + cls, text: text });
   }
 
-  function renderQuestionOption(item, q, opt) {
-    var draft = ensureQuestionDraft(item, q.id);
+  function questionFeedback(item) {
+    return item.error ? String(item.error) : '';
+  }
+
+  function isComposingKey(event) {
+    return !!event.isComposing || event.keyCode === 229;
+  }
+
+  function autoGrowAnswer(input) {
+    if (!input) return;
+    input.style.height = 'auto';
+    var next = Math.min(input.scrollHeight || 0, 168);
+    input.style.height = (next > 0 ? next : 0) + 'px';
+  }
+
+  /** Plain-text approximation of the desktop's markdown title/description split. */
+  function markdownPlainText(source, mode) {
+    var text = String(source === null || source === undefined ? '' : source)
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/~~~[\s\S]*?~~~/g, ' ')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+      .replace(/^\s*>\s?/gm, '')
+      .replace(/[*_~]+/g, '')
+      .replace(/\r\n?/g, '\n');
+    var lines = text.split('\n');
+    var index;
+    if (mode === 'title') {
+      for (index = 0; index < lines.length; index += 1) {
+        if (lines[index].trim()) return lines[index].trim();
+      }
+      return '';
+    }
+    var paragraph = [];
+    for (index = 0; index < lines.length; index += 1) {
+      var row = lines[index].trim();
+      if (!row) {
+        if (paragraph.length) break;
+        continue;
+      }
+      paragraph.push(row);
+    }
+    return paragraph.join(' ');
+  }
+
+  function questionAnchorId(item, q, suffix) {
+    return (
+      'q-' +
+      String(item.id).replace(/[^a-zA-Z0-9_-]/g, '') +
+      '-' +
+      String(q.id).replace(/[^a-zA-Z0-9_-]/g, '') +
+      '-' +
+      suffix
+    );
+  }
+
+  function renderQuestionOption(item, q, opt, optionIndex) {
+    var draft = ensureQuestionDraft(item, q);
     var checked = draft.selected.indexOf(opt.label) !== -1;
+    var display = parseRecommendedLabel(opt.label);
+    var locked = item.status !== 'pending';
     var input = el('input', {
       class: 'q-input',
       attrs: {
@@ -3892,69 +4189,186 @@
       }
     });
     input.checked = checked;
-    var option = el('label', { class: 'q-option' + (checked ? ' is-selected' : '') });
-    var control = el('span', { class: 'q-control', attrs: { 'aria-hidden': 'true' } });
-    var textWrap = el(
-      'span',
-      { class: 'q-option-text' },
-      el('span', { class: 'q-option-label', text: opt.label })
-    );
-    if (opt.description) {
-      textWrap.appendChild(
-        el('span', { class: 'q-option-desc', text: opt.description })
-      );
+    input.disabled = locked;
+    var control = el('span', {
+      class:
+        'q-control ' +
+        (q.multiSelect ? 'is-box' : 'is-number') +
+        (checked ? ' is-on' : ''),
+      attrs: { 'aria-hidden': 'true' }
+    });
+    if (q.multiSelect) {
+      if (checked) control.appendChild(icon('check'));
+    } else {
+      control.textContent = String(optionIndex + 1);
     }
-    option.append(input, control, textWrap);
-
+    var labelLine = el(
+      'span',
+      { class: 'q-option-line' },
+      el('span', { class: 'q-option-label', text: display.label })
+    );
+    if (display.recommended) {
+      labelLine.appendChild(el('span', { class: 'q-badge', text: 'Recommended' }));
+    }
+    var textWrap = el('span', { class: 'q-option-text' }, labelLine);
+    if (opt.description) {
+      var descId = questionAnchorId(item, q, 'desc-' + optionIndex);
+      textWrap.appendChild(
+        el('span', { class: 'q-option-desc', attrs: { id: descId }, text: opt.description })
+      );
+      input.setAttribute('aria-describedby', descId);
+    }
+    var option = el(
+      'label',
+      {
+        class:
+          'q-option' +
+          (checked && q.multiSelect !== true ? ' is-selected' : '') +
+          (q.multiSelect ? ' is-multi' : ' is-single')
+      },
+      input,
+      control,
+      textWrap
+    );
     input.addEventListener('change', function () {
-      var current = ensureQuestionDraft(item, q.id);
-      if (q.multiSelect) {
-        var index = current.selected.indexOf(opt.label);
-        if (input.checked && index === -1) current.selected.push(opt.label);
-        if (!input.checked && index !== -1) current.selected.splice(index, 1);
-        option.classList.toggle('is-selected', input.checked);
-      } else {
-        current.selected = input.checked ? [opt.label] : [];
-        var group = option.parentNode;
-        if (group) {
-          Array.prototype.forEach.call(group.children, function (node) {
-            if (!node.classList || !node.classList.contains('q-option')) return;
-            var selected = node === option && input.checked;
-            node.classList.toggle('is-selected', selected);
-            var sibling = node.querySelector('.q-input');
-            if (sibling && sibling !== input) sibling.checked = false;
-          });
-        }
-      }
-      updateQuestionControls(item);
+      chooseQuestionOption(item, q, opt);
     });
     return option;
   }
 
+  function chooseQuestionOption(item, q, opt) {
+    if (!item || item.status !== 'pending') return;
+    var draft = ensureQuestionDraft(item, q);
+    if (q.multiSelect === true) {
+      var at = draft.selected.indexOf(opt.label);
+      if (at === -1) draft.selected.push(opt.label);
+      else draft.selected.splice(at, 1);
+    } else {
+      /* A single-select option replaces any typed answer, as on the desktop. */
+      draft.selected = [opt.label];
+      draft.custom = '';
+    }
+    draft.skipped = false;
+    item.error = null;
+    /* A single-select pick moves on to the next question. */
+    if (q.multiSelect !== true && questionIndex(item) < item.questions.length - 1) {
+      item.index = questionIndex(item) + 1;
+    }
+    haptic(6);
+    refreshQuestionNode(item);
+  }
+
+  function draftCustomAnswer(item, q, value) {
+    if (!item || item.status !== 'pending') return;
+    var draft = ensureQuestionDraft(item, q);
+    draft.custom = value;
+    draft.skipped = false;
+    /* Single-select: typed text overrides the chosen option (protocol rule). */
+    if (q.multiSelect !== true) {
+      draft.selected = [];
+      clearVisibleSingleChoice(item);
+    }
+    item.error = null;
+    updateQuestionControls(item);
+  }
+
+  /* Typing does not rebuild the card (that would steal focus), so clear the
+     single-select row chrome in place. */
+  function clearVisibleSingleChoice(item) {
+    if (!item.node) return;
+    Array.prototype.forEach.call(item.node.querySelectorAll('.q-option'), function (row) {
+      row.classList.remove('is-selected');
+      var input = row.querySelector('.q-input');
+      if (input) input.checked = false;
+      var control = row.querySelector('.q-control');
+      if (control) control.classList.remove('is-on');
+    });
+  }
+
   function renderQuestionCustom(item, q) {
-    var draft = ensureQuestionDraft(item, q.id);
-    var wrap = el('label', { class: 'q-custom' });
-    wrap.appendChild(el('span', { class: 'q-custom-label', text: 'Other' }));
-    var input = el('input', {
+    /* An approval intent admits no free-text answer (fixed actions only). */
+    if (q.intent && q.intent.kind === 'approval') return null;
+    var draft = ensureQuestionDraft(item, q);
+    var hasOptions = (q.options ? q.options.length : 0) > 0;
+    var locked = item.status !== 'pending';
+    var hasText = String(draft.custom || '').trim() !== '';
+    var row = el('div', {
+      class:
+        'q-custom ' +
+        (hasOptions ? 'is-inline' : 'is-block') +
+        (q.multiSelect ? ' is-multi' : ' is-single') +
+        (hasText ? ' has-text' : '') +
+        (!q.multiSelect && hasOptions && draft.selected.length ? ' is-yielded' : '')
+    });
+    if (hasOptions) {
+      var glyph = el('span', {
+        class:
+          'q-custom-glyph ' +
+          (q.multiSelect ? 'is-box' : 'is-edit') +
+          (hasText ? ' is-on' : ''),
+        attrs: { 'aria-hidden': 'true' }
+      });
+      if (q.multiSelect !== true || hasText) {
+        glyph.appendChild(icon(q.multiSelect ? 'check' : 'compose'));
+      }
+      row.appendChild(glyph);
+    }
+    var input = el('textarea', {
       class: 'q-custom-input',
       attrs: {
-        type: 'text',
-        maxlength: '280',
-        placeholder: 'Type your own answer (optional)',
+        rows: '1',
+        placeholder: 'Type your answer',
         autocomplete: 'off',
         'aria-label': 'Custom answer for ' + (q.question || 'question')
       }
     });
     input.value = draft.custom || '';
+    input.disabled = locked;
     input.addEventListener('input', function () {
-      ensureQuestionDraft(item, q.id).custom = input.value;
-      updateQuestionControls(item);
+      draftCustomAnswer(item, q, input.value);
+      autoGrowAnswer(input);
     });
-    wrap.appendChild(input);
-    return wrap;
+    input.addEventListener('keydown', function (event) {
+      if (event.key !== 'Enter' || event.shiftKey || isComposingKey(event)) return;
+      event.preventDefault();
+      continueQuestion(item);
+    });
+    row.appendChild(input);
+    setTimeout(function () {
+      autoGrowAnswer(input);
+    }, 0);
+    return row;
   }
 
-  function renderQuestionBlock(item, q, index, resolved) {
+  function renderQuestionBlock(item, q) {
+    var block = el('div', { class: 'q-block' });
+    block.appendChild(el('p', { class: 'q-label', text: q.question || 'Question' }));
+    if (q.detail) {
+      var detail = el('div', { class: 'q-detail md' });
+      detail.appendChild(renderMarkdown(q.detail, {}));
+      block.appendChild(detail);
+    }
+
+    if (q.options && q.options.length) {
+      var options = el('div', {
+        class: 'q-options',
+        attrs: {
+          role: q.multiSelect ? 'group' : 'radiogroup',
+          'aria-label': q.question || 'Question'
+        }
+      });
+      q.options.forEach(function (opt, optionIndex) {
+        options.appendChild(renderQuestionOption(item, q, opt, optionIndex));
+      });
+      block.appendChild(options);
+    }
+
+    var custom = renderQuestionCustom(item, q);
+    if (custom) block.appendChild(custom);
+    return block;
+  }
+
+  function renderQuestionSummaryBlock(item, q, index) {
     var block = el('div', { class: 'q-block' });
     var meta = el('div', { class: 'q-meta' });
     if (item.questions.length > 1) {
@@ -3967,36 +4381,235 @@
     }
     if (meta.childNodes.length) block.appendChild(meta);
     block.appendChild(el('p', { class: 'q-label', text: q.question || 'Question' }));
-    if (q.detail) block.appendChild(el('p', { class: 'q-detail', text: q.detail }));
-
-    if (resolved) {
-      var summary = answerSummary(item, q, index);
-      block.appendChild(
-        el(
-          'div',
-          { class: 'q-answer' + (summary === 'Answered' ? ' is-generic' : '') },
-          el('span', { class: 'q-answer-label', text: 'Answer' }),
-          el('span', { class: 'q-answer-value', text: summary })
-        )
-      );
-      return block;
+    /* A settled plan review already shows its decision; replaying the whole
+       plan would flood the transcript (the desktop reply bubble omits it too). */
+    var planIntent = q.intent && q.intent.kind === 'plan-review';
+    if (q.detail && !planIntent) {
+      var detail = el('div', { class: 'q-detail md' });
+      detail.appendChild(renderMarkdown(q.detail, {}));
+      block.appendChild(detail);
     }
-
-    if (q.options.length) {
-      var options = el('div', {
-        class: 'q-options',
-        attrs: {
-          role: q.multiSelect ? 'group' : 'radiogroup',
-          'aria-label': q.question || 'Question'
-        }
-      });
-      q.options.forEach(function (opt) {
-        options.appendChild(renderQuestionOption(item, q, opt));
-      });
-      block.appendChild(options);
-    }
-    block.appendChild(renderQuestionCustom(item, q));
+    var summary = answerSummary(item, q, index);
+    block.appendChild(
+      el(
+        'div',
+        {
+          class:
+            'q-answer' +
+            (summary === 'Answered' ? ' is-generic' : '') +
+            (summary === 'Skipped' ? ' is-skipped' : '')
+        },
+        el('span', { class: 'q-answer-label', text: 'Answer' }),
+        el('span', { class: 'q-answer-value', text: summary })
+      )
+    );
     return block;
+  }
+
+  function renderQuestionPager(item) {
+    var index = questionIndex(item);
+    var total = item.questions.length;
+    var locked = item.status !== 'pending';
+    var pager = el('div', { class: 'question-pager' });
+    var prev = el(
+      'button',
+      {
+        class: 'iconbtn q-pager-btn',
+        attrs: { type: 'button', 'aria-label': 'Previous question', 'data-q-prev': '1' }
+      },
+      icon('chevron-left')
+    );
+    prev.disabled = locked || index === 0;
+    prev.addEventListener('click', function () {
+      goQuestion(item, -1);
+    });
+    var next = el(
+      'button',
+      {
+        class: 'iconbtn q-pager-btn',
+        attrs: { type: 'button', 'aria-label': 'Next question', 'data-q-next': '1' }
+      },
+      icon('chevron-right')
+    );
+    next.disabled = locked || index >= total - 1;
+    next.addEventListener('click', function () {
+      goQuestion(item, 1);
+    });
+    pager.append(
+      prev,
+      el('span', { class: 'question-pager-text', text: index + 1 + ' / ' + total }),
+      next
+    );
+    return pager;
+  }
+
+  function renderQuestionFeedback(item) {
+    return el('p', {
+      class: 'question-feedback',
+      attrs: { role: 'status', 'data-q-feedback': '1' },
+      text: questionFeedback(item)
+    });
+  }
+
+  function renderQuestionFoot(item) {
+    var index = questionIndex(item);
+    var last = index >= item.questions.length - 1;
+    var draft = currentDraft(item);
+    var locked = item.status !== 'pending';
+    var foot = el('div', { class: 'question-foot' });
+    foot.appendChild(renderQuestionPager(item));
+    foot.appendChild(renderQuestionFeedback(item));
+    var actions = el('div', { class: 'question-actions' });
+    var skip = el('button', {
+      class: 'btn btn-ghost',
+      attrs: { type: 'button', 'data-q-skip': '1' },
+      text: 'Skip'
+    });
+    skip.disabled = locked;
+    skip.addEventListener('click', function () {
+      skipQuestion(item);
+    });
+    var advance = el('button', {
+      class: 'btn btn-primary',
+      attrs: { type: 'button', 'data-q-submit': '1' },
+      text: last ? 'Submit' : 'Next'
+    });
+    advance.disabled = locked || !answeredDraft(draft);
+    advance.addEventListener('click', function () {
+      continueQuestion(item);
+    });
+    actions.append(skip, advance);
+    foot.appendChild(actions);
+    return foot;
+  }
+
+  function updateQuestionControls(item) {
+    if (!item || !item.node) return;
+    var index = questionIndex(item);
+    var last = index >= item.questions.length - 1;
+    var locked = item.status !== 'pending';
+    var q = currentQuestion(item);
+    var draft = q ? ensureQuestionDraft(item, q) : null;
+    var prev = item.node.querySelector('[data-q-prev]');
+    if (prev) prev.disabled = locked || index === 0;
+    var next = item.node.querySelector('[data-q-next]');
+    if (next) next.disabled = locked || last;
+    var advance = item.node.querySelector('[data-q-submit]');
+    if (advance) advance.disabled = locked || !answeredDraft(draft);
+    var skip = item.node.querySelector('[data-q-skip]');
+    if (skip) skip.disabled = locked;
+    var feedback = item.node.querySelector('[data-q-feedback]');
+    if (feedback) feedback.textContent = questionFeedback(item);
+    var custom = item.node.querySelector('.q-custom');
+    if (custom && q && draft) {
+      var hasText = String(draft.custom || '').trim() !== '';
+      custom.classList.toggle('has-text', hasText);
+      custom.classList.toggle(
+        'is-yielded',
+        q.multiSelect !== true &&
+          !!(draft.selected && draft.selected.length) &&
+          (q.options ? q.options.length : 0) > 0
+      );
+      var glyph = custom.querySelector('.q-custom-glyph');
+      if (glyph) {
+        glyph.classList.toggle('is-on', hasText);
+        if (q.multiSelect === true) {
+          var hasIcon = !!glyph.querySelector('.icon');
+          if (hasText && !hasIcon) glyph.appendChild(icon('check'));
+          if (!hasText && hasIcon) glyph.textContent = '';
+        }
+      }
+    }
+  }
+
+  /* ---------- Plan review (presentation intent) --------------------------- */
+
+  function planReviewOf(item) {
+    if (!item || item.questions.length !== 1) return null;
+    var q = item.questions[0];
+    var intent = q.intent;
+    if (!intent || intent.kind !== 'plan-review' || !q.detail) return null;
+    if (q.multiSelect === true) return null;
+    var options = q.options || [];
+    if (options.length > 2) return null;
+    var approve = null;
+    options.forEach(function (opt) {
+      if (opt.label === intent.approve) approve = opt;
+    });
+    if (!approve) return null;
+    return { question: q, approve: approve, plan: q.detail };
+  }
+
+  function answerPlanReview(item, review) {
+    if (!item || item.status !== 'pending') return;
+    var draft = ensureQuestionDraft(item, review.question);
+    draft.selected = [review.approve.label];
+    draft.custom = '';
+    draft.skipped = false;
+    item.index = 0;
+    submitQuestion(item);
+  }
+
+  function renderPlanReview(item, review) {
+    var locked = item.status !== 'pending';
+    var wrap = el('div', { class: 'plan-review' });
+    wrap.appendChild(
+      el(
+        'div',
+        { class: 'plan-review-strip' },
+        el('span', { class: 'plan-review-dot', attrs: { 'aria-hidden': 'true' } }),
+        el('span', { class: 'plan-review-strip-text', text: 'Plan review' })
+      )
+    );
+    var title = markdownPlainText(review.plan, 'title');
+    wrap.appendChild(
+      el('h3', { class: 'plan-review-title', text: title || review.question.question || 'Plan' })
+    );
+    var description = markdownPlainText(review.plan, 'paragraph');
+    if (description && description !== title) {
+      wrap.appendChild(el('p', { class: 'plan-review-desc', text: description }));
+    }
+    var toggle = el('button', {
+      class: 'plan-review-toggle',
+      attrs: { type: 'button', 'aria-expanded': item.showPlan ? 'true' : 'false' },
+      text: item.showPlan ? 'Hide plan' : 'View plan'
+    });
+    toggle.addEventListener('click', function () {
+      item.showPlan = !item.showPlan;
+      refreshQuestionNode(item);
+    });
+    wrap.appendChild(toggle);
+    if (item.showPlan) {
+      var planBody = el('div', { class: 'plan-review-plan md' });
+      planBody.appendChild(renderMarkdown(review.plan, {}));
+      wrap.appendChild(planBody);
+    }
+
+    var foot = el('div', { class: 'question-foot' });
+    foot.appendChild(renderQuestionFeedback(item));
+    var actions = el('div', { class: 'question-actions' });
+    var discuss = el('button', {
+      class: 'btn btn-ghost',
+      attrs: { type: 'button' },
+      text: 'Request changes'
+    });
+    discuss.disabled = locked || !item.requestId;
+    discuss.addEventListener('click', function () {
+      cancelQuestion(item);
+    });
+    var approve = el('button', {
+      class: 'btn btn-primary',
+      attrs: { type: 'button' },
+      text: 'Approve'
+    });
+    approve.disabled = locked;
+    approve.addEventListener('click', function () {
+      answerPlanReview(item, review);
+    });
+    actions.append(discuss, approve);
+    foot.appendChild(actions);
+    wrap.appendChild(foot);
+    return wrap;
   }
 
   function renderQuestionOutcome(item) {
@@ -4006,7 +4619,9 @@
         ? 'Answered'
         : item.outcome === 'declined'
           ? 'Skipped'
-          : 'No longer available';
+          : item.outcome === 'continued'
+            ? 'Work continued'
+            : 'No longer available';
     return el(
       'div',
       {
@@ -4023,11 +4638,6 @@
     );
   }
 
-  function updateQuestionControls(item) {
-    if (!item.submitNode) return;
-    item.submitNode.disabled = !hasDraftAnswer(item);
-  }
-
   function renderQuestion(item) {
     var ready = isQuestionReady(item);
     var waiting = item.status === 'waiting' || item.status === 'submitting';
@@ -4035,15 +4645,13 @@
       class:
         'question' +
         (ready ? (waiting ? ' is-waiting' : ' is-pending') : ' is-resolved') +
-        (item.readOnly ? ' is-readonly' : '')
+        (item.readOnly ? ' is-readonly' : ''),
+      attrs: waiting ? { 'aria-busy': 'true' } : null,
+      dataset: { questionSource: item.fromHistory ? 'history' : 'live' }
     });
+    var current = currentQuestion(item);
 
-    var eyebrow = 'Question';
-    if (item.questions.length && item.questions[0].header) {
-      eyebrow = item.questions[0].header;
-    } else if (item.title) {
-      eyebrow = item.title;
-    }
+    var eyebrow = current && current.header ? current.header : item.title || 'Question';
     var titles = el(
       'div',
       { class: 'question-titles' },
@@ -4053,20 +4661,41 @@
       titles.appendChild(
         el('p', {
           class: 'question-progress',
-          text: item.questions.length + ' questions'
+          text:
+            'Question ' +
+            (questionIndex(item) + 1) +
+            ' of ' +
+            item.questions.length
         })
       );
     }
-    var head = el('div', { class: 'question-head' }, titles, questionStatusChip(item));
-    wrap.appendChild(head);
+    var headActions = el('div', { class: 'question-head-actions' }, questionStatusChip(item));
+    if (ready && item.requestId && !item.continued) {
+      var close = el(
+        'button',
+        {
+          class: 'iconbtn q-close',
+          attrs: {
+            type: 'button',
+            'aria-label': 'Dismiss all questions',
+            title: 'Dismiss all questions'
+          }
+        },
+        icon('x')
+      );
+      close.disabled = item.status !== 'pending';
+      close.addEventListener('click', function () {
+        cancelQuestion(item);
+      });
+      headActions.appendChild(close);
+    }
+    wrap.appendChild(el('div', { class: 'question-head' }, titles, headActions));
 
     var foreignSession = isForeignInteraction(item);
     item.otherSession = foreignSession;
     if (foreignSession) {
       var foreignLabel =
-        sessionLabelFor(item.sessionId) ||
-        item.sessionLabel ||
-        'another session';
+        sessionLabelFor(item.sessionId) || item.sessionLabel || 'another session';
       var sessionRow = el(
         'div',
         { class: 'question-session' },
@@ -4094,73 +4723,45 @@
               : 'No question details were recorded.'
         })
       );
+      item.node = wrap;
+      return wrap;
     }
 
-    item.questions.forEach(function (q, index) {
-      wrap.appendChild(renderQuestionBlock(item, q, index, !ready || waiting));
-    });
-
-    if (!ready) {
-      wrap.appendChild(renderQuestionOutcome(item));
-      item.submitNode = null;
+    if (ready && !waiting) {
+      var review = planReviewOf(item);
+      if (review) {
+        wrap.appendChild(renderPlanReview(item, review));
+      } else {
+        wrap.appendChild(renderQuestionBlock(item, current));
+        wrap.appendChild(renderQuestionFoot(item));
+      }
     } else if (waiting) {
-      wrap.appendChild(
-        el(
-          'div',
-          { class: 'question-waiting', attrs: { role: 'status' } },
-          el('span', { class: 'spin' }),
-          el('span', { text: 'Waiting for Harness…' })
-        )
-      );
-      wrap.appendChild(
-        el(
-          'div',
-          { class: 'question-actions' },
-          el('button', {
-            class: 'btn btn-ghost',
-            attrs: { type: 'button', disabled: true },
-            text: 'Skip'
-          }),
-          el('button', {
-            class: 'btn btn-primary',
-            attrs: { type: 'button', disabled: true },
-            text: 'Submit'
-          })
-        )
-      );
-      item.submitNode = null;
+      var pendingReview = planReviewOf(item);
+      if (pendingReview) {
+        /* Keep the decision card while its answer is in flight; its controls
+           are locked, so no spinner is needed on top of it. */
+        wrap.appendChild(renderPlanReview(item, pendingReview));
+      } else {
+        wrap.appendChild(renderQuestionBlock(item, current));
+        wrap.appendChild(
+          el(
+            'div',
+            { class: 'question-waiting', attrs: { role: 'status' } },
+            el('span', { class: 'spin' }),
+            el('span', { text: 'Waiting for Harness…' })
+          )
+        );
+      }
     } else {
-      var skip = el('button', {
-        class: 'btn btn-ghost',
-        attrs: { type: 'button' },
-        text: 'Skip'
+      item.questions.forEach(function (q, index) {
+        wrap.appendChild(renderQuestionSummaryBlock(item, q, index));
       });
-      var submit = el('button', {
-        class: 'btn btn-primary',
-        attrs: { type: 'button' },
-        text: 'Submit'
-      });
-      submit.disabled = !hasDraftAnswer(item);
-      skip.addEventListener('click', function () {
-        skipQuestion(item);
-      });
-      submit.addEventListener('click', function () {
-        submitQuestion(item);
-      });
-      wrap.appendChild(el('div', { class: 'question-actions' }, skip, submit));
-      wrap.appendChild(
-        el('p', {
-          class: 'question-hint',
-          text: 'Answer any questions, then submit the batch — or skip it.'
-        })
-      );
-      item.submitNode = submit;
+      wrap.appendChild(renderQuestionOutcome(item));
     }
 
     item.node = wrap;
     return wrap;
   }
-
   function refreshQuestionNode(item) {
     var old = item.node;
     if (!old || !old.parentNode) return;

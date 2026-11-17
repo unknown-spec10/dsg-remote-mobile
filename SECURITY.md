@@ -70,6 +70,10 @@ command. The rules are:
 - Approval cards show a bounded, secret-scrubbed preview of the tool call when the bridge saw
   it. Values whose argument key looks like a password/secret/token/key/credential are never
   cached or displayed.
+- Questions use the same exclusive routing, and dismissing one (`question.cancel`) carries the
+  same authority as answering it: a paired phone may settle the request without submitting a
+  batch. Cancelling is not gated by `canApprove`; it is equivalent to the desktop card's close
+  control and never widens permissions.
 - Only `allowed-once`, `rejected`, `cancelled` and `unavailable` exist; there is no
   always-allow grant. The Host's `ask | never` policy decides whether a request is raised at
   all.

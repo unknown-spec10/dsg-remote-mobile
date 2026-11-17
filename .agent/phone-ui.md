@@ -60,10 +60,41 @@ rename, queue item/edit, diff, commands, command-input, plus dialogs (question/a
 
 - Streaming assistant text/reasoning, collapsible tool cards and step activity.
 - Approval cards show bounded, secret-scrubbed context (`argsPreview`, `argsKind`, `detail.path`).
-  Questions render radio/checkbox/custom answers with a timeout state.
+- Question cards mirror the desktop composer's flow (see below), not a stacked form.
 - Cross-session pending interactions appear in a notice bar with an **Open** action; a card only
   renders in its owning session.
 - Queue strip supports edit/remove/steer and Queue vs Steer for the next send.
+
+## Question card (parity with the desktop composer)
+
+`ask_user_question` renders one question at a time with a footer pager (`‹ 1 / 2 ›`), matching
+`QuestionComposer.tsx` in the shipped desktop UI:
+
+- Single-select options carry their 1-based number; multi-select options are checkboxes.
+- A trailing `(recommended)` / `（推荐）` suffix is stripped from the label, shown as a
+  **Recommended** badge, and preselected as the draft (first option for single-select, all for
+  multi-select), so the batch can be submitted without touching it.
+- Single-select picks advance to the next question; `Next` / `Submit` labels follow the position,
+  and the footer button is disabled until the shown question is answered.
+- The free-text row is an option-shaped row with an edit glyph (single) or checkbox (multi),
+  an auto-growing `<textarea>` (Enter continues, Shift+Enter breaks a line), placeholder
+  "Type your answer". Typing on a single-select clears the picked option; picking an option clears
+  the text. Answer encoding is the protocol rule: single-select custom sends `selected: []`,
+  multi-select custom supplements `selected`.
+- `Skip` skips only the shown question (wire item `{ id, selected: [] }`), keeping the other
+  drafts; on the last question it submits. Submitting validates the whole batch, jumps to the
+  first unanswered/unskipped question and renders the desktop's inline error.
+- The close control dismisses the request (`question.cancel`) instead of sending a blank batch.
+- `detail` is rendered as markdown; plan-review intent (`intent.kind === "plan-review"`) renders a
+  plan decision card (Approve / Request changes) instead of an option list, and an `approval`
+  intent never shows free text.
+- Settled cards keep the compact per-question answer summary (the desktop replays a paged
+  read-only composer); a timed question that continues stays answerable through its `callId`.
+
+Deliberate phone differences: the card lives in the transcript instead of taking over the
+composer, there is no minimize control, and timed countdown / "Take time" is not transported to
+the phone (the bridge only reports the `continued` outcome), so a timed card shows no countdown.
+
 
 ## Versioning / caching
 

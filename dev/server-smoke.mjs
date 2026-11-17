@@ -265,6 +265,24 @@ function fakeBridge() {
       if (accepted) handlers.onApprovalResolved?.({ sessionId: 's1', requestId, outcome: decision === 'allow' ? 'allowed-once' : 'rejected' })
       return accepted
     },
+    async answerQuestion(payload) {
+      calls.push(['answerQuestion', payload])
+      const accepted = payload?.requestId === 'qst-known'
+      if (accepted) {
+        handlers.onQuestionResolved?.({
+          sessionId: 's1',
+          requestId: payload.requestId,
+          callId: 'call-q1',
+          answers: payload.answers,
+          outcome: 'answered',
+        })
+      }
+      return accepted ? true : { ok: false, error: 'the question is no longer open', errorCode: 'not-found' }
+    },
+    async cancelQuestion(payload) {
+      calls.push(['cancelQuestion', payload])
+      return payload?.requestId === 'qst-known'
+    },
     subscribe(next) {
       Object.assign(handlers, next)
       return () => {
@@ -695,9 +713,156 @@ async function runApprovalContextChecks() {
   console.log('PASS approval context checks')
 }
 
+/**
+ * Bridge-level checks for the question pipeline: wire shape (intent/detail),
+ * the single-select custom rule, skipped-question filling, dismissal, and the
+ * timed question that stays answerable through its call id after its window.
+ */
+async function runQuestionChecks() {
+  const listeners = new Map()
+  const emitted = []
+  const answerCalls = []
+  const agent = { id: 's1', session: { id: 's1', header: {} } }
+  const services = {
+    agents: {
+      list: () => [agent],
+      currentInitiator: () => agent,
+      get: (id) => (id === agent.session.id ? agent : undefined),
+    },
+    userQuestions: {
+      answer(who, callId, payload) {
+        answerCalls.push([who.id, callId, payload])
+        return true
+      },
+    },
+  }
+  const ctx = {
+    logger: { warn() {}, info() {}, error() {} },
+    get(name) { return services[name] },
+    on(name, callback) {
+      listeners.set(name, callback)
+      return () => listeners.delete(name)
+    },
+  }
+  const bridge = createBridge(ctx, { hasQuestionPeers: () => true })
+  bridge.subscribe({
+    onQuestion: (payload) => emitted.push({ kind: 'request', payload }),
+    onQuestionResolved: (payload) => emitted.push({ kind: 'resolved', payload }),
+  })
+
+  const deployBatch = () => [
+    {
+      id: 'environment',
+      question: 'Which environment?',
+      header: 'Deploy',
+      multiSelect: false,
+      options: [{ label: 'Staging (recommended)' }, { label: 'Production' }],
+    },
+    {
+      id: 'checks',
+      question: 'Which checks?',
+      multiSelect: true,
+      options: [{ label: 'Unit tests' }, { label: 'Browser smoke' }],
+    },
+  ]
+  const ask = async (request) => {
+    const before = emitted.length
+    const promise = listeners.get('user-questions/request')(request, () => Promise.resolve('desktop'))
+    for (let index = 0; index < 100 && emitted.length === before; index += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+    assert.equal(emitted.at(-1).kind, 'request', 'the question request must reach the phone')
+    return { payload: emitted.at(-1).payload, promise }
+  }
+
+  // Wire shape: the plan intent and its detail reach the phone.
+  let asked = await ask({
+    agent,
+    questions: [{
+      id: 'plan',
+      question: 'Approve this plan?',
+      header: 'Plan review',
+      detail: '# Plan',
+      intent: { kind: 'plan-review', approve: 'Approve plan', callId: 'call-plan' },
+      options: [{ label: 'Approve plan' }, { label: 'Revise plan' }],
+    }],
+  })
+  assert.equal(asked.payload.sessionId, 's1')
+  assert.ok(asked.payload.requestId)
+  assert.equal(asked.payload.callId, null)
+  assert.deepEqual(asked.payload.questions[0].intent, { kind: 'plan-review', approve: 'Approve plan' })
+  assert.equal(asked.payload.questions[0].detail, '# Plan')
+  assert.equal(await bridge.cancelQuestion({ requestId: asked.payload.requestId }), true)
+  assert.equal(await asked.promise, undefined)
+  assert.equal(emitted.at(-1).payload.outcome, 'declined')
+
+  // Single-select custom overrides its label; multi-select custom supplements it.
+  asked = await ask({ agent, questions: deployBatch() })
+  assert.equal(await bridge.answerQuestion({
+    requestId: asked.payload.requestId,
+    answers: [
+      { id: 'environment', selected: ['Staging (recommended)'], custom: 'Custom env' },
+      { id: 'checks', selected: ['Unit tests'], custom: 'Also lint' },
+    ],
+  }), true)
+  let batch = await asked.promise
+  assert.deepEqual(batch.answers, [
+    { id: 'environment', selected: [], custom: 'Custom env' },
+    { id: 'checks', selected: ['Unit tests'], custom: 'Also lint' },
+  ])
+  assert.equal(emitted.at(-1).payload.outcome, 'answered')
+
+  // A missing question is filled with the documented blank answer.
+  asked = await ask({ agent, questions: deployBatch() })
+  assert.equal(await bridge.answerQuestion({ requestId: asked.payload.requestId, answers: [] }), true)
+  batch = await asked.promise
+  assert.deepEqual(batch.answers, [
+    { id: 'environment', selected: [] },
+    { id: 'checks', selected: [] },
+  ])
+  assert.equal(emitted.at(-1).payload.outcome, 'declined')
+
+  // Dismissing settles the request without an answer batch, once.
+  asked = await ask({ agent, questions: deployBatch() })
+  assert.equal(await bridge.cancelQuestion({ requestId: asked.payload.requestId }), true)
+  assert.equal(await asked.promise, undefined)
+  assert.equal(await bridge.cancelQuestion({ requestId: asked.payload.requestId }), false)
+
+  // A timed question whose window closes stays answerable through its call id.
+  const timed = new AbortController()
+  asked = await ask({
+    agent,
+    questions: deployBatch(),
+    wait: { callId: 'call-timed', timed: true },
+    signal: timed.signal,
+  })
+  timed.abort()
+  assert.equal(await asked.promise, undefined)
+  assert.equal(emitted.at(-1).payload.outcome, 'continued')
+  assert.equal(await bridge.answerQuestion({
+    sessionId: 's1',
+    callId: 'call-timed',
+    answers: [{ id: 'environment', selected: ['Production'] }],
+  }), true)
+  assert.equal(answerCalls.length, 1)
+  assert.equal(answerCalls[0][1], 'call-timed')
+  assert.equal(emitted.at(-1).payload.outcome, 'answered')
+
+  // A blocking (untimed) abort is a dismissal, not a continuation.
+  const blocked = new AbortController()
+  asked = await ask({ agent, questions: deployBatch(), signal: blocked.signal })
+  blocked.abort()
+  await asked.promise
+  assert.equal(emitted.at(-1).payload.outcome, 'declined')
+
+  bridge.dispose()
+  console.log('PASS question wire checks')
+}
+
 async function main() {
   await runBridgeImageChecks()
   await runApprovalContextChecks()
+  await runQuestionChecks()
   const bridge = fakeBridge()
   const ctx = { logger: log() }
   const server = new RemoteMobileServer(ctx, { enabled: true, host: '127.0.0.1', port: 0 }, bridge, log())
@@ -1003,6 +1168,54 @@ async function main() {
     authedWs.send({ type: 'approval.answer', requestId: 'req-plain', decision: 'reject' })
     const plainResolved = await nextOfType(authedWs, 'approval.resolved')
     assert.equal(plainResolved.outcome, 'rejected')
+
+    // A question reaches the phone with its batch, is answered through the
+    // bridge, and resolves with the answer the phone sent.
+    bridge.handlers.onQuestion({
+      sessionId: 's1',
+      requestId: 'qst-known',
+      callId: 'call-q1',
+      questions: [{
+        id: 'environment',
+        question: 'Which environment?',
+        header: 'Deploy',
+        options: [{ label: 'Staging' }],
+      }],
+    })
+    const questionFrame = await nextOfType(authedWs, 'question.request')
+    assert.equal(questionFrame.requestId, 'qst-known')
+    assert.equal(questionFrame.callId, 'call-q1')
+    assert.equal(questionFrame.questions[0].id, 'environment')
+    authedWs.send({
+      type: 'question.answer',
+      requestId: 'qst-known',
+      answers: [{ id: 'environment', selected: ['Staging'] }],
+    })
+    const questionResolved = await nextOfType(authedWs, 'question.resolved')
+    assert.equal(questionResolved.outcome, 'answered')
+    assert.ok(
+      bridge.calls.some((call) => call[0] === 'answerQuestion' && call[1].requestId === 'qst-known'),
+      'question.answer must reach the bridge'
+    )
+
+    // Dismissing is not answering: the bridge gets a cancel and no answer batch.
+    const answersBefore = bridge.calls.filter((call) => call[0] === 'answerQuestion').length
+    authedWs.send({ type: 'question.cancel', requestId: 'qst-known' })
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    assert.ok(
+      bridge.calls.some((call) => call[0] === 'cancelQuestion' && call[1].requestId === 'qst-known'),
+      'question.cancel must reach the bridge'
+    )
+    assert.equal(
+      bridge.calls.filter((call) => call[0] === 'answerQuestion').length,
+      answersBefore,
+      'question.cancel must not send an answer batch'
+    )
+
+    // A question the phone no longer owns reports not-found.
+    authedWs.send({ type: 'question.cancel', requestId: 'qst-gone' })
+    const cancelError = await nextOfType(authedWs, 'error')
+    assert.equal(cancelError.code, 'not-found')
 
     authedWs.send({ type: 'model.list' })
     const modelsFrame = await nextOfType(authedWs, 'models')

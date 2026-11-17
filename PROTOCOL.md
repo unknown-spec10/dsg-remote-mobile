@@ -247,7 +247,8 @@ carries `type`; data frames additionally carry `sessionId`.
 { "type": "stop",             "sessionId": "..." }
 { "type": "approval.answer",  "requestId": "...", "decision": "allow" | "reject" }
 { "type": "question.answer",  "sessionId": "...", "requestId": "...", "callId": "...",
-  "answers": [{ "id": "color", "selected": ["Blue"], "custom": null }] }
+  "answers": [{ "id": "color", "selected": ["Blue"], "custom": "custom text" }] }
+{ "type": "question.cancel",  "sessionId": "...", "requestId": "...", "callId": "..." }
 { "type": "model.list" }
 { "type": "model.select",     "sessionId": "...", "provider": "...", "model": "...", "reasoningEffort": null }
 { "type": "preset.list" }
@@ -459,12 +460,16 @@ A cold session answers `code: "not-live"`, an unknown or hidden command `code: "
 { "type": "question.request", "sessionId": "...", "requestId": "...", "callId": "..." | null,
   "questions": [
     { "id": "color", "question": "Which colour?", "header": "Colour",
-      "detail": null, "multiSelect": false,
-      "options": [{ "label": "Red", "description": "Warm" }, { "label": "Blue" }] }
+      "detail": "markdown" | undefined, "multiSelect": false,
+      "options": [{ "label": "Red", "description": "Warm" }, { "label": "Blue" }],
+      // Present only on presentation intents the asker declared; a client that
+      // does not know the kind renders the generic option list.
+      "intent": { "kind": "plan-review" | "approval", "approve": "...",
+                  "reject": "...", "always": "..." } | undefined }
   ] }
 { "type": "question.resolved", "sessionId": "...", "requestId": "..." | null, "callId": "..." | null,
-  "answers": [{ "id": "color", "selected": ["Blue"], "custom": null }] | null,
-  "outcome": "answered" | "declined" | "unavailable",
+  "answers": [{ "id": "color", "selected": ["Blue"], "custom": "text" }] | null,
+  "outcome": "answered" | "declined" | "unavailable" | "continued",
   "by": "phone" | "desktop" | null }
 
 { "type": "session.status", "sessionId": "...", "running": true }
@@ -480,6 +485,25 @@ A cold session answers `code: "not-live"`, an unknown or hidden command `code: "
 { "type": "error", "code": "bad-request|not-found|internal|not-live|unavailable|forbidden", "message": "..." }
 { "type": "pong", "t": 0 }
 ```
+
+### Question answers
+
+`question.answer` carries one item per question id. For a single-select question
+`custom` **overrides** the selected label and `selected` is empty; for a
+multi-select question `custom` supplements `selected`. A skipped question uses
+the documented blank item `{ "id": "...", "selected": [] }`. The SPA sends every
+question of the batch; the bridge fills any omitted id with that blank item and
+re-applies the single-select rule, so an older cached client cannot send a
+single-select answer carrying both a label and custom text.
+
+`question.cancel` dismisses the whole request, matching the desktop card's close
+control: the waterfall settles without an answer batch and the phone receives
+`outcome: "declined"`. It never substitutes a blank answer batch.
+
+A timed question whose foreground window closes is not declined: the bridge
+reports `outcome: "continued"` with `answers: null`, the card stays answerable,
+and a later `question.answer` is routed to the continued call by `callId`
+(the Host still accepts it). An untimed request that is aborted is declined.
 
 ### Welcome replay
 

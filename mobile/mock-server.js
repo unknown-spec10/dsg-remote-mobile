@@ -707,7 +707,7 @@ function deployQuestions() {
       detail: 'Staging is safe to retry; production carries live traffic.',
       multiSelect: false,
       options: [
-        { label: 'Staging', description: 'Shared staging slot' },
+        { label: 'Staging (recommended)', description: 'Shared staging slot' },
         { label: 'Production', description: 'Live traffic — use with care' }
       ]
     },
@@ -723,6 +723,25 @@ function deployQuestions() {
       ]
     }
   ];
+}
+
+/* The plan-review presentation intent: one decision over one plan. */
+function planReviewQuestion() {
+  return {
+    id: 'plan',
+    question: 'Approve this plan?',
+    header: 'Plan review',
+    detail:
+      '# Ship the question-card parity fix\n\n' +
+      'Bring the phone card in line with the desktop composer.\n\n' +
+      '## Steps\n\n- Paged questions\n- Recommended options\n- Per-question skip\n',
+    multiSelect: false,
+    options: [
+      { label: 'Approve plan', description: 'Start implementing the plan' },
+      { label: 'Revise plan' }
+    ],
+    intent: { kind: 'plan-review', approve: 'Approve plan' }
+  };
 }
 
 /* Ask a batch through the full tool shape: tool.start (with question) +
@@ -1098,6 +1117,19 @@ async function runTurn(sessionId, promptText, attachments) {
         deployQuestions(),
         runToken,
         { toolTitle: 'Confirm deployment' }
+      );
+      if (runToken.cancelled) return;
+    }
+
+    /* A plan prompt exercises the plan-review presentation intent. */
+    if (!wantsQuestion && /plan/i.test(promptText)) {
+      const planCallId = 'call-' + randomBytes(4).toString('hex');
+      asked = await askQuestions(
+        sessionId,
+        planCallId,
+        [planReviewQuestion()],
+        runToken,
+        { toolTitle: 'Review plan' }
       );
       if (runToken.cancelled) return;
     }
@@ -1998,6 +2030,23 @@ function handleClientFrame(conn, frame) {
           runToken.question.resolve({ answers: [] });
         }
       }
+      return;
+    }
+
+    case 'question.cancel': {
+      const question = frame.requestId
+        ? pendingQuestions.get(frame.requestId)
+        : null;
+      if (!question || question.done) {
+        conn.sendText(
+          JSON.stringify(
+            errorFrame('not-found', 'Question is unknown or already resolved.')
+          )
+        );
+        return;
+      }
+      question.done = true;
+      question.resolve({ answers: [], cancelled: true });
       return;
     }
 

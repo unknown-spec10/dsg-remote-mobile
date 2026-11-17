@@ -2017,6 +2017,22 @@ button {
   min-width: 0;
 }
 
+.question-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.q-close {
+  width: 30px;
+  height: 30px;
+}
+
+.q-close:disabled {
+  opacity: 0.4;
+}
+
 .question-eyebrow {
   margin: 0;
   font-family: var(--font-mono);
@@ -2138,7 +2154,9 @@ button {
   outline-offset: 2px;
 }
 
-.q-option.is-selected {
+/* Selection chrome belongs to single-select rows; a multi-select row already
+   shows its state in the checkbox, as in the desktop composer. */
+.q-option.is-single.is-selected {
   border-color: var(--text-4);
   background: var(--surface-2);
 }
@@ -2159,41 +2177,64 @@ button {
   display: grid;
   place-items: center;
   flex: none;
-  width: 20px;
-  height: 20px;
-  margin-top: 1px;
+  width: 22px;
+  height: 22px;
+  margin-top: 0;
   border: 1.5px solid var(--border-strong);
-  border-radius: 50%;
+  border-radius: 7px;
   background: transparent;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--text-3);
   transition: background var(--dur-1) var(--ease-out),
-    border-color var(--dur-1) var(--ease-out);
+    border-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
 }
 
-.q-input[type="checkbox"] + .q-control {
-  border-radius: 6px;
+/* Single-select options carry their 1-based number, like the desktop card. */
+.q-control.is-number {
+  border-color: transparent;
+  background: var(--surface-2);
 }
 
-.q-option.is-selected .q-control {
+.q-control.is-number.is-on {
   border-color: var(--pill);
   background: var(--pill);
+  color: var(--pill-ink);
 }
 
-.q-input[type="radio"]:checked + .q-control::after {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--pill-ink);
+.q-control.is-box.is-on {
+  border-color: var(--pill);
+  background: var(--pill);
+  color: var(--pill-ink);
 }
 
-.q-input[type="checkbox"]:checked + .q-control::after {
-  content: "";
-  width: 5px;
-  height: 9px;
-  margin-top: -2px;
-  border: solid var(--pill-ink);
-  border-width: 0 1.6px 1.6px 0;
-  transform: rotate(45deg);
+.q-control .icon {
+  width: 13px;
+  height: 13px;
+  color: var(--pill-ink);
+}
+
+.q-option-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.q-badge {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--pill-soft);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-2);
 }
 
 .q-option-text {
@@ -2220,41 +2261,91 @@ button {
   overflow-wrap: anywhere;
 }
 
+/* Free-text answer row: an option-shaped row under the list (inline) or a
+   framed field when the question offers no options (block). */
 .q-custom {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  align-items: center;
+  gap: 10px;
   margin-top: 12px;
-}
-
-.q-custom-label {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  font-weight: 500;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--text-4);
-}
-
-.q-custom-input {
-  width: 100%;
-  min-height: 44px;
-  padding: 0 13px;
+  padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-s);
   background: var(--surface);
+  transition: border-color var(--dur-1) var(--ease-out),
+    background var(--dur-1) var(--ease-out),
+    opacity var(--dur-1) var(--ease-out);
+}
+
+.q-custom.is-inline {
+  min-height: 46px;
+}
+
+.q-custom.is-block {
+  align-items: flex-start;
+  padding: 12px;
+}
+
+/* A single-select question with a chosen option dims the free-text row until
+   the user types, exactly as the desktop composer does. */
+.q-custom.is-yielded {
+  opacity: 0.72;
+}
+
+.q-custom.has-text {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+}
+
+.q-custom:focus-within {
+  border-color: var(--border-strong);
+  box-shadow: 0 0 0 3px var(--pill-soft);
+}
+
+.q-custom-glyph {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+
+.q-custom-glyph.is-box {
+  border: 1.5px solid var(--border-strong);
+  border-radius: 7px;
+  background: transparent;
+}
+
+.q-custom-glyph.is-on {
+  border-color: var(--pill);
+  background: var(--pill);
+  color: var(--pill-ink);
+}
+
+.q-custom-glyph .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.q-custom-input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  min-height: 24px;
+  max-height: 168px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
   color: var(--text);
   font-family: var(--font-ui);
   font-size: 15px; /* ≥16px avoids iOS zoom on focus; 15 keeps rhythm */
-  line-height: 1.4;
+  line-height: 1.42;
+  resize: none;
   outline: none;
-  transition: border-color var(--dur-1) var(--ease-out),
-    box-shadow var(--dur-1) var(--ease-out);
-}
-
-.q-custom-input:focus {
-  border-color: var(--border-strong);
-  box-shadow: 0 0 0 3px var(--pill-soft);
+  overflow-y: auto;
 }
 
 .q-custom-input::placeholder {
@@ -2292,6 +2383,11 @@ button {
   color: var(--text-2);
 }
 
+.q-answer.is-skipped .q-answer-value {
+  color: var(--text-3);
+  font-style: italic;
+}
+
 .question-actions {
   display: flex;
   gap: 9px;
@@ -2314,6 +2410,129 @@ button {
   font-size: 11px;
   line-height: 1.5;
   color: var(--text-4);
+}
+
+/* Pager + inline validation feedback, mirroring the desktop card's footer. */
+.question-foot {
+  margin-top: 14px;
+}
+
+.question-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.q-pager-btn {
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  color: var(--text-2);
+}
+
+.q-pager-btn:disabled {
+  opacity: 0.32;
+}
+
+.q-pager-btn .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.question-pager-text {
+  min-width: 44px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--text-3);
+}
+
+.question-feedback {
+  margin: 9px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--danger-ink);
+  overflow-wrap: anywhere;
+}
+
+.question-feedback:empty {
+  display: none;
+}
+
+.question-foot .question-actions {
+  margin-top: 10px;
+}
+
+/* Plan review (presentation intent): a decision, not an option list. */
+.plan-review {
+  margin-top: 2px;
+}
+
+.plan-review-strip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--warn);
+}
+
+.plan-review-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+
+.plan-review-title {
+  margin: 10px 0 0;
+  font-family: var(--font-serif);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.005em;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.plan-review-desc {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.plan-review-toggle {
+  margin-top: 10px;
+  padding: 0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.plan-review-plan {
+  max-height: 44vh;
+  margin-top: 10px;
+  padding: 12px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-2);
+  -webkit-overflow-scrolling: touch;
 }
 
 .question-waiting {
