@@ -9,9 +9,11 @@
 - The unscoped name `dsh-remote-mobile` is taken on npm by an unrelated project; never try to
   publish unscoped.
 
-## Version bump checklist
+## Version policy
 
-Update the same version in all six places (release-check enforces agreement):
+The product version is **0.0.1** and changes only for a deliberate major release. Minor
+changes do not touch it. When you do bump it, update all six places (release-check enforces
+agreement):
 
 1. `package.json` → `version`
 2. `index.js` → `const VERSION`
@@ -35,8 +37,10 @@ node dev/toggle-check.mjs
 npm pack --dry-run          # review tarball: 36 files, no dev/, screenshots included
 ```
 
-If the SPA shell changed, bump `?v=<n>` in `index.html` and the SW `CACHE`/`PRECACHE` together
-(`dev/spa-check.mjs` fails otherwise) and regenerate screenshots (`node dev/capture-screenshots.mjs`).
+Do **not** bump the SPA cache key. Source files keep `?v=1` / `dsh-remote-v1` as placeholders;
+the server derives a content-hash revision at startup and rewrites index.html, module imports and
+the service worker. `static-check` verifies the served revision. Regenerate screenshots only when
+the UI actually changed.
 
 ## npm publish
 

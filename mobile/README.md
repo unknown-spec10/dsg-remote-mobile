@@ -11,7 +11,7 @@ icons.
 
 | File | Purpose | Shipped |
 | --- | --- | --- |
-| `index.html` | App shell, inline SVG icon sprite, pairing + chat markup. References `/app.js?v=27`, `/styles/tokens.css`, `/styles/base.css`, `/styles/components.css` and `/styles/overrides.css` (same `v`). | yes |
+| `index.html` | App shell, inline SVG icon sprite, pairing + chat markup. References `/app.js?v=1` and the four `/styles/*.css?v=1` modules; the server rewrites `?v=1` to a content-hash revision at startup. | yes |
 | `styles/*.css` | Four cascade-ordered stylesheets: tokens, base, components, overrides (light/dark, safe-area and reduced-motion aware). | yes |
 | `app.js` | ES module composition root: transport, state, screens, safe markdown renderer, syntax highlighter, PWA/voice/notifications/share features. Imports `lib/*` and `model/*`. | yes |
 | `lib/constants.js`, `lib/errors.js`, `lib/format.js` | Pure SPA helpers: tuning constants, error taxonomy/debug hook, formatting. | yes |

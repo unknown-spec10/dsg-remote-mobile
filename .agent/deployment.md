@@ -57,7 +57,7 @@ plugin_manager action=set_plugin enabled=true  target=include:dsh-remote-mobile
 
 This re-imports `index.js`/`server.js` from disk and restarts the listener. The server reads
 `mobile/*` into its static cache at listener start, so SPA edits also need this toggle — a browser
-reload alone keeps receiving the previous bundle (bump `?v=`/`CACHE` in the same change). Caveat:
+reload alone keeps receiving the previous bundle until the server recomputes its content revision. Caveat:
 the client module graph (`client.js`) is composed at page boot; after changing `client.js` the
 desktop page needs a reload. A full Harness restart (user action) is the only way to reload the
 client module graph and the profile bundle list itself.

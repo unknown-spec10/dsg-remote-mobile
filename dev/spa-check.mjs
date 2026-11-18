@@ -124,6 +124,7 @@ assert.deepEqual(
 // Version refs in the page and the service-worker precache must agree.
 const jsVersion = /src="\/app\.js\?v=(\d+)"/.exec(html)?.[1]
 assert.ok(jsVersion, 'index.html does not reference /app.js?v=<n>')
+assert.equal(jsVersion, '1', 'source shell refs must stay at the ?v=1 placeholder; the server derives the revision')
 const styleLinks = [...html.matchAll(/href="(\/styles\/[a-z]+\.css\?v=(\d+))"/g)]
 assert.equal(styleLinks.length, 4, 'index.html must link the four stylesheet modules')
 const styleOrder = styleLinks.map((match) => match[1].split('?')[0])

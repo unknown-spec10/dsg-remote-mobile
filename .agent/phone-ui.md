@@ -183,19 +183,17 @@ the phone (the bridge only reports the `continued` outcome), so a timed card sho
 
 ## Versioning / caching
 
-Shell changes need **both** numbers bumped together:
+There are two different numbers:
 
-- `index.html`: `/app.js?v=<n>` and all four `/styles/*.css?v=<n>` links (same `n`)
-- ES module imports: every `./protocol.js`, `./lib/*.js` and `./model/*.js` specifier carries
-  `?v=<n>`, including imports between modules. This stops an installed service worker from
-  serving an old module next to a new `app.js`.
-- `sw.js`: `CACHE = 'dsh-remote-v<n>'` and the matching versioned PRECACHE URLs for
-  `/app.js`, `/protocol.js`, `/lib/*.js`, `/model/*.js` and the four stylesheets
-- `mobile/app.js`: no shell version (it reads the Host's `version` frame; `FALLBACK_VERSION` is the
-  package version)
+- **Product version** (`0.0.1`) lives in the six places enforced by `release-check`. It only
+  changes for a deliberate major release.
+- **Shell revision** is a content hash derived by `server.js` at listener start. Source files use
+  `?v=1` and `dsh-remote-v1` as placeholders; the server rewrites `index.html`, module imports and
+  `sw.js` (cache name + PRECACHE URLs) to the hash. Minor edits therefore refresh phones without
+  any manual bump, and an installed service worker cannot mix old modules with a new `app.js`.
 
-`dev/spa-check.mjs` enforces agreement. The page reloads at most once when a new SW activates;
-after a deploy, the phone may need one refresh (or close/reopen) to pick up the new shell.
+The page reloads at most once when a new SW activates; after a deploy the phone may need one
+refresh (or close/reopen) to pick up the new shell.
 
 ## Screenshots / README images
 

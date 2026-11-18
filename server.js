@@ -28,7 +28,7 @@ import { interactionsFrameMethods, interactionsFrameMap } from './server/frames/
 import { settingsFrameMethods, settingsFrameMap } from './server/frames/settings.js'
 import { historyFrameMethods, historyFrameMap } from './server/frames/history.js'
 
-const VERSION = '0.0.6'
+const VERSION = '0.0.1'
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 const MAX_MESSAGE_BYTES = 1024 * 1024
 const MAX_BODY_BYTES = 64 * 1024
@@ -73,6 +73,33 @@ const STATIC_FILES = new Map([
   ['/icons/apple-touch-icon.png', { file: 'icons/apple-touch-icon.png', type: 'image/png' }],
   ['/favicon.svg', { file: 'favicon.svg', type: 'image/svg+xml' }],
 ])
+
+/**
+ * The shell revision is derived from the served bytes, not from a manual
+ * counter. Placeholders (?v=<n>, dsh-remote-v<n>) are normalized before
+ * hashing so rewriting them cannot feed back into the hash.
+ */
+function shellRevision(entries) {
+  const hash = createHash('sha256')
+  for (const route of [...entries.keys()].sort()) {
+    const entry = entries.get(route)
+    const normalized = isCompressibleType(entry.type)
+      ? entry.body
+        .toString('utf8')
+        .replace(/\?v=\d+/g, '?v=@')
+        .replace(/dsh-remote-v\d+/g, 'dsh-remote-v@')
+      : entry.body
+    hash.update(route).update('\0').update(normalized).update('\0')
+  }
+  return hash.digest('hex').slice(0, 10)
+}
+
+function rewriteShell(body, revision) {
+  return body
+    .toString('utf8')
+    .replace(/\?v=\d+/g, `?v=${revision}`)
+    .replace(/dsh-remote-v\d+/g, `dsh-remote-v${revision}`)
+}
 
 /** Text-ish shell assets are precompressed; images are already compressed. */
 function isCompressibleType(type) {
@@ -618,14 +645,19 @@ export class RemoteMobileServer {
       try {
         const file = fileURLToPath(new URL(`./mobile/${spec.file}`, import.meta.url))
         const body = await readFile(file)
-        const entry = { body, type: spec.type }
-        // Precompress text once at listener start: the phone shell changes only
-        // with a version bump, and a 363 KB app.js is ~82 KB over the wire.
-        if (isCompressibleType(spec.type)) entry.gzip = gzipSync(body, { level: 9 })
-        this.staticCache.set(route, entry)
+        this.staticCache.set(route, { body, type: spec.type })
       } catch (error) {
         this.log.warn?.(`remote-mobile: cannot read mobile/${spec.file}: ${error instanceof Error ? error.message : String(error)}`)
       }
+    }
+    // Derive one cache key for this exact shell. Source files carry ?v=1 as a
+    // placeholder; the running server serves ?v=<hash> so minor edits never
+    // require a manual version bump and phones cannot mix old modules.
+    this.assetRevision = shellRevision(this.staticCache)
+    for (const entry of this.staticCache.values()) {
+      if (!isCompressibleType(entry.type)) continue
+      entry.body = Buffer.from(rewriteShell(entry.body, this.assetRevision), 'utf8')
+      entry.gzip = gzipSync(entry.body, { level: 9 })
     }
 
     this.wireBridge()

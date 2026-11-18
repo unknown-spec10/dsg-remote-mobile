@@ -3,8 +3,8 @@ import {
   HISTORY_MAX_LIMIT,
   MAX_ATTACHMENTS,
   MAX_UPLOAD_BYTES
-} from './protocol.js?v=36';
-import { HISTORY_PAGE, MAX_TOOL_OUTPUT } from './lib/constants.js?v=36';
+} from './protocol.js?v=1';
+import { HISTORY_PAGE, MAX_TOOL_OUTPUT } from './lib/constants.js?v=1';
 import {
   fmtClock,
   fmtMsgTime,
@@ -14,11 +14,11 @@ import {
   formatElapsed,
   isoTime,
   timeAgo
-} from './lib/format.js?v=36';
-import { awayHeadline, summarizeAway } from './lib/away.js?v=36';
-import { debugError, describeServerError, setDebugLogging } from './lib/errors.js?v=36';
-import { DECISION_GRACE_MS, decisionLockRequired } from './lib/lock.js?v=36';
-import { normalizeHistoryItem } from './model/history.js?v=36';
+} from './lib/format.js?v=1';
+import { awayHeadline, summarizeAway } from './lib/away.js?v=1';
+import { debugError, describeServerError, setDebugLogging } from './lib/errors.js?v=1';
+import { DECISION_GRACE_MS, decisionLockRequired } from './lib/lock.js?v=1';
+import { normalizeHistoryItem } from './model/history.js?v=1';
 import {
   answerForQuestion,
   answerSummary,
@@ -45,7 +45,7 @@ import {
   questionIndex,
   questionKey,
   recommendedOptions
-} from './model/question.js?v=36';
+} from './model/question.js?v=1';
 /* ==========================================================================
    DSH Remote — mobile SPA
    Vanilla JS, zero dependencies, no build step.
@@ -59,7 +59,7 @@ import {
   'use strict';
 
   var SVGNS = 'http://www.w3.org/2000/svg';
-  var FALLBACK_VERSION = '0.0.6';
+  var FALLBACK_VERSION = '0.0.1';
   var LS_ACTIVE = 'dshrm.activeSession.v1';
   var PIN_LENGTH = 4;
   /* History paging: the Host returns the newest N events; asking for more

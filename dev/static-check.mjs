@@ -63,11 +63,18 @@ try {
   // The SPA busts its own cache with a version query, so match the reference and
   // then fetch exactly what the page asks for.
   const jsMatch = page.match(/src="(\/app\.js[^"]*)"/)
-  const cssMatches = [...page.matchAll(/href="(\/styles\/[^"]+\.css\?v=\d+)"/g)].map((match) => match[1])
+  const cssMatches = [...page.matchAll(/href="(\/styles\/[^"]+\.css\?v=[a-z0-9]+)"/g)].map((match) => match[1])
   assert.ok(jsMatch, 'index.html does not reference /app.js')
   assert.equal(cssMatches.length, 4, 'index.html must link the four stylesheet modules')
-  assert.match(jsMatch[1], /\?v=\d+/, 'app.js reference is not cache-versioned')
-  for (const path of cssMatches) assert.match(path, /\?v=\d+/, 'stylesheet reference is not cache-versioned')
+  const servedRevision = /\?v=([a-z0-9]+)/.exec(jsMatch[1])?.[1] ?? ''
+  assert.match(servedRevision, /^[0-9a-f]{10}$/, 'server must serve a content-derived shell revision')
+  assert.notEqual(servedRevision, '1', 'the source placeholder must be rewritten at serve time')
+  for (const path of cssMatches) {
+    assert.match(path, new RegExp('\\?v=' + servedRevision + '$'), 'stylesheet reference must use the same shell revision')
+  }
+  const swBody = (await fetchOk('/sw.js', /javascript/)).body
+  assert.ok(swBody.includes(`dsh-remote-v${servedRevision}`), 'service worker cache must use the served revision')
+  assert.ok(swBody.includes(`/app.js?v=${servedRevision}`), 'service worker precache must use the served revision')
   // Installability: manifest, touch icon and theme colour must be linked.
   assert.match(page, /rel="manifest" href="\/manifest\.webmanifest"/, 'index.html does not link the web app manifest')
   assert.match(page, /rel="apple-touch-icon"/, 'index.html does not link an apple touch icon')
@@ -117,6 +124,7 @@ try {
   }
 
   const js = (await fetchOk(jsMatch[1])).body
+  assert.ok(js.includes(`?v=${servedRevision}`), 'app.js imports must use the served revision')
   assert.ok(js.includes('/api/state'), 'app.js missing /api/state')
   assert.ok(js.includes('/api/pair'), 'app.js missing /api/pair')
   assert.ok(js.includes('/sw.js'), 'app.js does not register the service worker')

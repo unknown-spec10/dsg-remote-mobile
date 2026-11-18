@@ -94,7 +94,7 @@ Vanilla JS, no build, no dependencies. `app.js` is a native ES module that owns
 transport/state/render and imports pure helpers from `lib/*` and `model/*`; `index.html` is the
 shell + inline SVG sprite; four cascade-ordered `styles/*.css` files carry the design system;
 `sw.js` the PWA shell cache; `/protocol.js` is shared with the Host and mock. Asset
-URLs are versioned (`?v=<n>`) and the SW cache name must match (`dsh-remote-v<n>`). Sheets are
+URLs carry a content-derived `?v=<hash>` (server-rewritten from the source `?v=1` placeholder) and the SW cache name matches (`dsh-remote-v<hash>`). Sheets are
 single-instance and rebuilt through `buildSheet()` (clears the body) — never call a sheet builder
 directly after an async frame or a spinner can survive under loaded rows.
 

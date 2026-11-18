@@ -41,9 +41,11 @@ Two halves live in one package:
    `name: '@deep-podder/dsh-remote-mobile'`; the scoped rename must be kept in sync with
    `package.json`. Renaming the package requires updating the profile dependency/junction too
    (see `.agent/deployment.md`).
-3. **Version is one number in six places:** `package.json`, `index.js`, `server.js`,
-   `mobile/app.js` (`FALLBACK_VERSION`), `mobile/mock-server.js`, and the PROTOCOL example.
-   `release-check` fails on drift. Never hand-edit only one.
+3. **Product version is 0.0.1 and only moves for a major release.** It lives in six places:
+   `package.json`, `index.js`, `server.js`, `mobile/app.js` (`FALLBACK_VERSION`),
+   `mobile/mock-server.js`, and the PROTOCOL example. `release-check` fails on drift.
+   The SPA cache key is **not** this number: it is a content hash derived at server start, with
+   `?v=1` / `dsh-remote-v1` as source placeholders. Never hand-bump those.
 4. **Secrets never enter the repo or a log.** Pairing token/PIN, cookie HMAC secret, desk key,
    VAPID private key and push subscription endpoints live in
    `$DSH_HOME/remote-mobile-state.json` (mode 0600, plus `.bak`). Logs contain ids/status only.
