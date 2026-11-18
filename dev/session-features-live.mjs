@@ -182,6 +182,13 @@ async function main() {
     expect(badRename.code === 'bad-request', `empty title should be bad-request, got ${badRename.code}`)
     log('rename validation OK')
 
+    // Subagents: the cold-safe catalog must answer even for an empty parent.
+    client.send({ type: 'subagents.list', sessionId: createdId })
+    const subagents = await nextOfType(client, 'subagents', 20000)
+    expect(subagents.sessionId === createdId, 'subagents frame carries the wrong session')
+    expect(Array.isArray(subagents.items), 'subagents.items must be an array')
+    log('subagents catalog OK (' + subagents.items.length + ')')
+
     client.send({ type: 'sessions.search', query: 'Phone test' })
     const searchFrame = await nextOfTypes(client, ['sessions.found', 'error'], 30000)
     if (searchFrame.type === 'error') {

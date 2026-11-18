@@ -27,6 +27,7 @@ import { activityFrameMethods, activityFrameMap } from './server/frames/activity
 import { interactionsFrameMethods, interactionsFrameMap } from './server/frames/interactions.js'
 import { settingsFrameMethods, settingsFrameMap } from './server/frames/settings.js'
 import { historyFrameMethods, historyFrameMap } from './server/frames/history.js'
+import { subagentsFrameMethods, subagentsFrameMap } from './server/frames/subagents.js'
 
 const VERSION = '0.0.1'
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
@@ -506,6 +507,7 @@ const FRAME_HANDLERS = Object.freeze({
   ...interactionsFrameMap,
   ...settingsFrameMap,
   ...historyFrameMap,
+  ...subagentsFrameMap,
 })
 
 export class RemoteMobileServer {
@@ -877,6 +879,7 @@ export class RemoteMobileServer {
         onQuestionResolved: (payload) => this.broadcastQuestionResolved(payload),
         onQueue: (payload) => this.broadcastQueue(payload),
         onStatus: (payload) => this.broadcastStatus(payload),
+        onSubagentStatus: (payload) => this.broadcastSubagentStatus(payload),
       })
     } catch (error) {
       this.log.warn?.(`remote-mobile: cannot subscribe to bridge: ${error instanceof Error ? error.message : String(error)}`)
@@ -2253,6 +2256,16 @@ export class RemoteMobileServer {
     })
   }
 
+  broadcastSubagentStatus(payload) {
+    if (!payload || typeof payload.parentSessionId !== 'string' || payload.parentSessionId.length === 0) return
+    this.broadcast({
+      type: 'subagents.changed',
+      sessionId: payload.parentSessionId,
+      subagentId: typeof payload.subagentId === 'string' ? payload.subagentId : null,
+      running: payload.running === true,
+    })
+  }
+
   broadcastStatus(payload) {
     if (payload === null || typeof payload !== 'object') return
     this.broadcast({ type: 'session.status', sessionId: payload.sessionId, running: payload.running === true })
@@ -2528,6 +2541,7 @@ Object.assign(RemoteMobileServer.prototype, activityFrameMethods)
 Object.assign(RemoteMobileServer.prototype, interactionsFrameMethods)
 Object.assign(RemoteMobileServer.prototype, settingsFrameMethods)
 Object.assign(RemoteMobileServer.prototype, historyFrameMethods)
+Object.assign(RemoteMobileServer.prototype, subagentsFrameMethods)
 
 
 

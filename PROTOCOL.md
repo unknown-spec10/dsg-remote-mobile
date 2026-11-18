@@ -245,6 +245,8 @@ carries `type`; data frames additionally carry `sessionId`.
   "mode": "queue" | "steer",                                       // default "queue"
   "attachments": [{ "path": "...", "name": "photo.jpg", "mediaType": "image/jpeg", "size": 1234 }] }
 { "type": "stop",             "sessionId": "..." }
+{ "type": "subagents.list",    "sessionId": "..." }             // read-only child catalog
+{ "type": "subagents.history", "sessionId": "...", "subagentId": "...", "limit": 100 } // 1..200
 { "type": "approval.answer",  "requestId": "...", "decision": "allow" | "reject" }
 { "type": "question.answer",  "sessionId": "...", "requestId": "...", "callId": "...",
   "answers": [{ "id": "color", "selected": ["Blue"], "custom": "custom text" }] }
@@ -362,6 +364,16 @@ against that same live registry (never a static list), runs the full trimmed lin
 `command/done` events, so the phone should reload history afterwards to show the command node.
 A cold session answers `code: "not-live"`, an unknown or hidden command `code: "forbidden"`.
 
+Subagents: `subagents.list` returns the child tree under a parent session using the Host's
+cold-safe `subagents.listDescendants` catalog, falling back to persisted summaries whose
+`origin` is `"subagent"`. Rows are read-only and carry `id`, `parentId`, `depth`, `label`,
+`mode` (`one-shot|external|continuable|unknown`), `title`, `running`, `status`
+(`running|idle|unknown`), `createdAt`, `updatedAt` and `model`. `subagents.history` reads a
+bounded page (default 100, max 200) of that child's durable transcript. The phone never prompts,
+steers, stops or approves inside a subagent; those writes stay on the parent/desktop. A live
+`agent/status` change for a subagent is broadcast to every phone as `subagents.changed` with the
+parent `sessionId`; the SPA refreshes the catalog/transcript instead of streaming child steps.
+
 ### Server → Client
 
 ```jsonc
@@ -397,6 +409,19 @@ A cold session answers `code: "not-live"`, an unknown or hidden command `code: "
 { "type": "sessions.found", "query": "...", "hasMore": false,
   "results": [{ "id", "title", "snippet", "updatedAt", "running", "pinned", "archived",
                 "agentAvailable", "workspaceId" }] }
+
+{ "type": "subagents", "sessionId": "...", "items": [
+    { "id", "parentId", "depth": 1, "label": "research",
+      "mode": "one-shot|external|continuable|unknown", "title": "Research the API",
+      "running": true, "status": "running|idle|unknown",
+      "createdAt": 0, "updatedAt": 0,
+      "model": { "provider", "model" } | null, "preset": "standard|null" }
+  ] }
+
+{ "type": "subagents.changed", "sessionId": "parent-id", "subagentId": "child-id", "running": true }
+
+{ "type": "subagent.history", "sessionId": "parent-id", "subagentId": "child-id",
+  "items": [HistoryItem] }
 
 { "type": "session.pinned", "sessionId": "...", "pinned": true, "archived": false }
 { "type": "session.archived", "sessionId": "...", "archived": true, "pinned": false }

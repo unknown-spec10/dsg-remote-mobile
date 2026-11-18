@@ -71,6 +71,8 @@ the desktop-style project grouping, the chat surface and the Host command palett
   badge, All/Needs you/Running filters, a title count and a PWA app badge.
 - **Decision lock** — when app lock is on, approving or answering requires a biometric check within
   the last two minutes; reading stays free. Devices can be view-only.
+- **Subagents** — Activity shows the child-session tree with running/idle state and a read-only
+transcript per child; monitoring without exposing child prompts.
 - **Activity** — live tool cards, and the session's changed files with unified diffs for text
   files (live sessions only).
 - **Context ring** — used/window tokens draw a small progress ring around the header menu button

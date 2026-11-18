@@ -21,7 +21,7 @@
   },
   "scripts": {
     "test:unit": "node --test dev/unit/auth.test.mjs dev/unit/server-upload.test.mjs dev/unit/lock.test.mjs dev/unit/away.test.mjs dev/unit/push-policy.test.mjs",
-    "check": "node dev/release-check.mjs && node dev/protocol-check.mjs && node dev/server-smoke.mjs && node dev/changes-bridge-check.mjs && node dev/spa-check.mjs && node dev/static-check.mjs && node dev/client-check.mjs && node dev/push-check.mjs && node dev/desk-auth-check.mjs && node dev/toggle-check.mjs",
+    "check": "node dev/release-check.mjs && node dev/protocol-check.mjs && node dev/server-smoke.mjs && node dev/changes-bridge-check.mjs && node dev/spa-check.mjs && node dev/static-check.mjs && node dev/client-check.mjs && node dev/push-check.mjs && node dev/desk-auth-check.mjs && node dev/toggle-check.mjs && node dev/subagents-bridge-check.mjs",
     "check:ui": "node dev/question-ui-check.mjs && node dev/composer-ui-check.mjs"
   },
   "keywords": [
@@ -64,15 +64,16 @@
     "mobile/sw.js",
     "protocol.js",
     "PROTOCOL.md",
+    "push-policy.js",
     "push.js",
     "qr.js",
     "README.md",
     "SECURITY.md",
     "server.js",
     "server/frames/*.js",
+    "server/frames/subagents.js",
     "vendor/LICENSE",
-    "vendor/qrcode.js",
-    "push-policy.js"
+    "vendor/qrcode.js"
   ],
   "dsh": {
     "bundle": {

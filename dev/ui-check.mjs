@@ -287,6 +287,29 @@ try {
     await sleep(300)
   }
 
+  // --- Activity: the subagent catalog frame must not error ------------------
+  await evaluate("document.getElementById('tab-activity').click()")
+  await sleep(1500)
+  const subagents = await evaluate(`(() => {
+    const panel = document.getElementById('subagents-panel')
+    if (!panel) return { present: false }
+    return {
+      present: true,
+      hidden: panel.hidden,
+      title: panel.querySelector('.subagents-title')?.textContent ?? '',
+      rows: panel.querySelectorAll('.subagent-row').length,
+      errors: panel.querySelectorAll('.subagents-note').length && !panel.hidden
+        ? [...panel.querySelectorAll('.subagents-note')].map((node) => node.textContent)
+        : [],
+    }
+  })()`)
+  assert.equal(subagents.present, true, 'Activity must contain the subagents panel')
+  if (!subagents.hidden) {
+    assert.equal(subagents.title, 'Subagents', 'a visible subagent panel must be titled')
+    assert.equal(subagents.errors.length, 0, 'the live subagent catalog must not surface an error')
+  }
+  await evaluate("document.getElementById('tab-chat').click()")
+
   assert.deepEqual(consoleErrors, [], 'the SPA must not log console errors')
   console.log(`PASS phone UI check (projects=${sessions.projects.length}, commands=${commands.items.length}, screenshots=${OUT}, ${OUT_COMMANDS})`)
   ws.close()

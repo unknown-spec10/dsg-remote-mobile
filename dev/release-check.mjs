@@ -105,6 +105,7 @@ const required = [
   'server/frames/activity.js',
   'server/frames/connection.js',
   'server/frames/history.js',
+  'server/frames/subagents.js',
   'server/frames/interactions.js',
   'server/frames/prompts.js',
   'server/frames/queue.js',

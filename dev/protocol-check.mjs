@@ -24,7 +24,7 @@ const serverFrames = [...new Set(
 )].sort()
 const mockFrames = frameCases(read('mobile/mock-server.js'))
 
-assert.equal(CLIENT_FRAME_TYPES.length, 30, 'the catalog must list every client frame')
+assert.equal(new Set(CLIENT_FRAME_TYPES).size, CLIENT_FRAME_TYPES.length, 'the catalog must not duplicate a frame')
 assert.deepEqual([...CLIENT_FRAME_TYPES].sort(), CLIENT_FRAME_TYPES, 'the catalog must be sorted')
 assert.deepEqual(serverFrames, [...CLIENT_FRAME_TYPES], 'server.js dispatches a different frame set')
 assert.deepEqual(mockFrames, [...CLIENT_FRAME_TYPES], 'the mock handles a different frame set')

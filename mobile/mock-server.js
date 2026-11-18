@@ -1064,6 +1064,63 @@ function emitCrossSessionFixtures(activeSessionId) {
   }, 350);
 }
 
+
+function mockSubagents(sessionId) {
+  const now = Date.now();
+  return [
+    {
+      id: sessionId + '-sub-research',
+      parentId: sessionId,
+      depth: 1,
+      label: 'research',
+      mode: 'continuable',
+      title: 'Research the workspace API',
+      running: true,
+      status: 'running',
+      createdAt: now - 42000,
+      updatedAt: now - 2000,
+      model: { provider: 'deepseek', model: 'deepseek-chat' }
+    },
+    {
+      id: sessionId + '-sub-tests',
+      parentId: sessionId,
+      depth: 1,
+      label: 'tests',
+      mode: 'one-shot',
+      title: 'Run focused checks',
+      running: false,
+      status: 'idle',
+      createdAt: now - 180000,
+      updatedAt: now - 95000,
+      model: { provider: 'deepseek', model: 'deepseek-chat' }
+    }
+  ];
+}
+
+function mockSubagentHistory(subagentId) {
+  const now = Date.now();
+  return [
+    { id: 'sub-u-1', kind: 'user', text: 'Inspect the workspace API and report the risky seams.', ts: now - 40000 },
+    {
+      id: 'sub-a-1',
+      kind: 'assistant',
+      text: 'I checked the workspace registry and found two seams worth reporting: cold-session projection reads and the archive gate.',
+      ts: now - 36000
+    },
+    {
+      id: 'sub-t-1',
+      kind: 'tool',
+      callId: 'sub-tool-1',
+      name: 'read',
+      title: 'Read workspace docs',
+      ok: true,
+      output: 'docs/api-notes-v2.md\n- cold-safe reads\n- archive gate',
+      durationMs: 240,
+      ts: now - 34000
+    }
+  ];
+}
+
 async function runTurn(sessionId, promptText, attachments) {
   const session = findSession(sessionId);
   if (!session) return;
@@ -1998,6 +2055,40 @@ function handleClientFrame(conn, frame) {
         text: results[name],
         sourceEventSeq: 42
       });
+      return;
+    }
+
+    case 'subagents.list': {
+      const session = findSession(frame.sessionId);
+      if (!session) {
+        conn.sendText(JSON.stringify(errorFrame('not-found', 'Unknown session.')));
+        return;
+      }
+      conn.sendText(
+        JSON.stringify({
+          type: 'subagents',
+          sessionId: session.id,
+          items: mockSubagents(session.id)
+        })
+      );
+      return;
+    }
+
+    case 'subagents.history': {
+      const subagentId = typeof frame.subagentId === 'string' ? frame.subagentId : '';
+      const session = findSession(frame.sessionId);
+      if (!session || !subagentId) {
+        conn.sendText(JSON.stringify(errorFrame('not-found', 'Unknown subagent.')));
+        return;
+      }
+      conn.sendText(
+        JSON.stringify({
+          type: 'subagent.history',
+          sessionId: session.id,
+          subagentId,
+          items: mockSubagentHistory(subagentId)
+        })
+      );
       return;
     }
 

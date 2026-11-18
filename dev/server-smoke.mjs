@@ -164,6 +164,12 @@ function fakeBridge() {
       calls.push(['history', id, opts])
       return [{ id: 'seq:2', kind: 'assistant', text: 'hi there', ts: Date.now() }]
     },
+    async listSubagents(sessionId) {
+      calls.push(['listSubagents', sessionId])
+      return [
+        { id: 'sub-1', parentId: sessionId, depth: 1, label: 'research', mode: 'continuable', title: 'Research the API', running: true, status: 'running', createdAt: 1, updatedAt: 2, model: null, preset: null },
+      ]
+    },
     async prompt(id, text, requestId, attachments, mode) {
       calls.push(['prompt', id, text, requestId, mode, attachments])
       // Emulate the Host rejecting a steer while the turn is idle.
@@ -1291,6 +1297,17 @@ async function main() {
     assert.ok(Array.isArray(historyFrame.items) && historyFrame.items.length > 0)
     assert.equal(historyFrame.hasMore, historyFrame.items.length >= 120)
     assert.ok(bridge.calls.some((call) => call[0] === 'history' && call[2]?.limit === 120))
+
+    // Subagents: read-only catalog + child transcript.
+    authedWs.send({ type: 'subagents.list', sessionId: 's1' })
+    const subagentFrame = await nextOfType(authedWs, 'subagents')
+    assert.equal(subagentFrame.sessionId, 's1')
+    assert.equal(subagentFrame.items.length, 1)
+    assert.equal(subagentFrame.items[0].title, 'Research the API')
+    authedWs.send({ type: 'subagents.history', sessionId: 's1', subagentId: 'sub-1', limit: 40 })
+    const subagentHistory = await nextOfType(authedWs, 'subagent.history')
+    assert.equal(subagentHistory.subagentId, 'sub-1')
+    assert.ok(Array.isArray(subagentHistory.items) && subagentHistory.items.length > 0)
 
     // Literal content search.
     authedWs.send({ type: 'sessions.search', query: 'hello' })

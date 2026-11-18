@@ -66,6 +66,10 @@ rename, queue item/edit, diff, commands, command-input, plus dialogs (question/a
 ## Chat, approvals, questions
 
 - Streaming assistant text/reasoning, tool cards nested inside the turn's thinking block, and step activity.
+- **Activity → Subagents** is the native monitor for child sessions: running/idle rows with elapsed
+time, mode (continuable/one-shot/external) and a read-only transcript sheet. It uses the
+cold-safe Host catalog plus summary fallback; live status arrives as `subagents.changed` and a
+running detail polls its transcript. Prompting/stopping a child stays on the parent/desktop.
 - Manifest **shortcuts** open a new session or the needs-you inbox. A captured install prompt
   appears in the menu; **Get started** is a pairing/install/alerts checklist.
 - **Offline transcript is intentionally not stored** (no plaintext conversation in localStorage);

@@ -46,7 +46,7 @@ one `.bak` generation of its pairing state.
 ## Server modules (`server/frames/`)
 
 `server.js` keeps transport/auth/HTTP/state; the 30 client frame handlers live in
-`server/frames/{connection,sessions,prompts,queue,activity,interactions,settings,history}.js`
+`server/frames/{connection,sessions,prompts,queue,activity,interactions,settings,history,subagents}.js`
 and are mixed into the class prototype. Each module exports its method object and its frame map;
 `FRAME_HANDLERS` merges them, so adding a frame means one module entry plus the catalog and
 `PROTOCOL.md`.

@@ -17,6 +17,7 @@ Run from the repository root. These must stay green before any commit.
 |---|---|
 | `node --check server.js` (and `bridge.js`, `auth.js`, `push.js`, `index.js`, `client.js`, `qr.js`, `mobile/app.js`, `mobile/sw.js`, `mobile/mock-server.js`) | syntax/ESM validity |
 | `node dev/release-check.mjs` | npm `files` completeness, required assets (README screenshots), semver + version consistency (6 places), shell raw/gzip size budgets, client registration id == package name, `/permission`+`/export` hidden, no personal paths/TODOs/FIXME/eval/child_process in shipped files, publish metadata |
+| `node dev/subagents-bridge-check.mjs` | subagent catalog mapping, parent scoping and summary fallback |
 | `node dev/protocol-check.mjs` | client frame catalog == server dispatch == mock switch == PROTOCOL.md, frame methods exist, shared limits imported |
 | `node dev/server-smoke.mjs` | HTTP/WS transport against a fake bridge: pairing, cookies, limits, frames, approvals/questions, push surface, uploads |
 | `node dev/push-check.mjs` | RFC 8291 Appendix A byte-exact vector, VAPID JWT verify, aes128gcm decrypt, endpoint allowlist, pruning, caps, log hygiene, server wiring |

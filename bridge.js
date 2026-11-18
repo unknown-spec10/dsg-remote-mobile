@@ -1457,11 +1457,34 @@ export function createBridge(ctx, options = {}) {
   }
 
   /** `agent/status` payload: `{ agent, status }` with status `'idle' | 'running'`. */
-  function onAgentStatus(payload) {
+  async function onAgentStatus(payload) {
     const agent = payload?.agent;
-    if (!agent || isSubagentAgent(agent)) return;
+    if (!agent) return;
     const sessionId = typeof agent.session?.id === 'string' ? agent.session.id : undefined;
     if (!sessionId) return;
+    if (isSubagentAgent(agent)) {
+      const header = agent.session?.header;
+      let parentSessionId =
+        (typeof header?.parentSessionId === 'string' && header.parentSessionId) ||
+        (typeof agent.session?.parentSessionId === 'string' && agent.session.parentSessionId) ||
+        '';
+      if (!parentSessionId) {
+        try {
+          const summary = await findSummary(sessionId);
+          if (typeof summary?.parentSessionId === 'string') parentSessionId = summary.parentSessionId;
+        } catch (error) {
+          log.warn(`subagent parent lookup failed: ${errorMessage(error)}`);
+        }
+      }
+      if (parentSessionId) {
+        emit('onSubagentStatus', {
+          parentSessionId,
+          subagentId: sessionId,
+          running: payload.status === 'running',
+        });
+      }
+      return;
+    }
     emit('onStatus', { sessionId, running: payload.status === 'running' });
   }
 
@@ -1860,7 +1883,108 @@ export function createBridge(ctx, options = {}) {
   // Public bridge surface
   // ---------------------------------------------------------------------------
 
+  function subagentMode(entry) {
+    const mode = entry?.mode;
+    return mode === 'one-shot' || mode === 'external' || mode === 'continuable' ? mode : 'unknown';
+  }
+
+  /** Map Host subagent catalog entries + summaries to the phone wire shape. */
+  function wireSubagent(entry, summary, fallbackParentId) {
+    const values = isPlainObject(summary?.projections?.values) ? summary.projections.values : {};
+    const title =
+      (typeof values.title === 'string' && values.title.trim()) ||
+      (typeof entry?.label === 'string' && entry.label.trim()) ||
+      'Subagent';
+    const base = summary ? wireSession(summary, {}) : null;
+    const id = typeof entry?.id === 'string' ? entry.id : '';
+    const live = agentIsLive(id) ? getLiveAgent(id) : null;
+    const running = summary?.running === true || live?.status === 'running';
+    const createdAt = Number.isFinite(entry?.createdAt) ? entry.createdAt : Number(summary?.updatedAt) || 0;
+    const updatedAt = Number(summary?.updatedAt) || createdAt;
+    return {
+      id,
+      parentId:
+        (typeof entry?.parentId === 'string' && entry.parentId) ||
+        (typeof summary?.parentSessionId === 'string' && summary.parentSessionId) ||
+        fallbackParentId ||
+        null,
+      depth: Number.isInteger(entry?.depth) && entry.depth > 0 ? entry.depth : 1,
+      label: typeof entry?.label === 'string' ? truncate(entry.label, 120) : '',
+      mode: subagentMode(entry),
+      title: truncate(title, 160),
+      running,
+      status: running ? 'running' : summary ? 'idle' : live ? 'idle' : 'unknown',
+      createdAt,
+      updatedAt,
+      model: base?.model ?? null,
+      preset: base?.preset ?? null,
+    };
+  }
+
   return {
+    /**
+     * Read the subagent tree under one parent. Uses the cold-safe catalog when
+     * available and falls back to persisted summaries; never streams prompts.
+     */
+    async listSubagents(parentSessionId) {
+      if (!isSessionId(parentSessionId)) return [];
+      let entries = [];
+      try {
+        const subagents = service('subagents');
+        if (subagents && typeof subagents.listDescendants === 'function') {
+          entries = await withSignal(
+            (signal) => subagents.listDescendants(parentSessionId, signal),
+            timeoutMs,
+          );
+        } else if (subagents && typeof subagents.listChildren === 'function') {
+          entries = await withSignal(
+            (signal) => subagents.listChildren(parentSessionId, signal),
+            timeoutMs,
+          );
+        }
+      } catch (error) {
+        // The projection may be absent on older deployments; summaries still work.
+        log.warn(`listDescendants failed: ${errorMessage(error)}`);
+        entries = [];
+      }
+      let summaries = [];
+      try {
+        summaries = (await readSummaries()) ?? [];
+      } catch (error) {
+        summaries = [];
+      }
+      const children = summaries.filter(
+        (item) => item && item.origin === 'subagent' && item.parentSessionId === parentSessionId,
+      );
+      if (entries.length === 0) {
+        entries = children.map((item) => ({
+          id: item.sessionId,
+          parentId: item.parentSessionId,
+          depth: 1,
+          createdAt: Number(item.updatedAt) || 0,
+          label: '',
+          mode: 'unknown',
+        }));
+      }
+      const byId = new Map();
+      for (const summary of summaries) {
+        if (summary?.sessionId) byId.set(summary.sessionId, summary);
+      }
+      const items = [];
+      const seen = new Set();
+      for (const entry of entries) {
+        if (!entry || typeof entry.id !== 'string' || entry.id.length === 0) continue;
+        if (seen.has(entry.id)) continue;
+        seen.add(entry.id);
+        items.push(wireSubagent(entry, byId.get(entry.id), parentSessionId));
+      }
+      items.sort((a, b) => {
+        if (a.running !== b.running) return a.running ? -1 : 1;
+        return b.createdAt - a.createdAt;
+      });
+      return items;
+    },
+
     /** All visible sessions, newest activity first. Subagent sessions are hidden. */
     async listSessions() {
       try {

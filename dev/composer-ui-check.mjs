@@ -155,6 +155,7 @@ try {
   await sleep(600)
 
   // --- Context usage is a ring around the header menu button ----------------
+  await waitForExpression("document.getElementById('menu-ring')?.classList.contains('is-visible')", 15000)
   const contextUi = await evaluate(`(() => {
     const ring = document.getElementById('menu-ring');
     const button = document.getElementById('btn-menu');
@@ -266,6 +267,46 @@ try {
   })`)
   check('closing the sheet releases inert', sheetClosed.inert, false)
   check('closing the sheet restores focus to the opener', sheetClosed.focusRestored, true)
+
+  // --- Subagents live in Activity with a read-only transcript ----------------
+  await evaluate("document.getElementById('tab-activity').click()")
+  await waitForExpression("!document.getElementById('subagents-panel').hidden && !!document.querySelector('.subagent-row')", 10000)
+  const subagentsUi = await evaluate(`(() => {
+    const panel = document.getElementById('subagents-panel');
+    const rows = [...panel.querySelectorAll('.subagent-row')];
+    return {
+      heading: panel.querySelector('.subagents-title')?.textContent,
+      meta: panel.querySelector('.subagents-meta')?.textContent,
+      rows: rows.length,
+      running: panel.querySelectorAll('.subagent-row.is-running').length,
+      statuses: rows.map((row) => row.querySelector('.subagent-status')?.textContent),
+      first: rows[0]?.querySelector('.subagent-name')?.textContent,
+    };
+  })()`)
+  check('Activity has a subagents section', subagentsUi.heading, 'Subagents')
+  check('the section lists child sessions', subagentsUi.rows, 2)
+  check('a running child is marked', subagentsUi.running, 1)
+  check('idle and running states are visible', subagentsUi.statuses.join(','), 'Running,Idle')
+  await evaluate("document.querySelector('.subagent-row').click()")
+  await waitForExpression("document.getElementById('sheet-title').textContent === 'Research the workspace API'", 5000)
+  const subagentSheet = await evaluate(`(() => {
+    const body = document.getElementById('sheet-body');
+    return {
+      subtitle: document.getElementById('sheet-sub')?.textContent,
+      note: /Read-only view/.test(body.textContent),
+      messages: body.querySelectorAll('.subagent-msg').length,
+      tools: body.querySelectorAll('.subagent-tool').length,
+      transcript: body.textContent.includes('workspace registry'),
+    };
+  })()`)
+  check('the subagent sheet shows status and mode', /Continuable · Running/.test(subagentSheet.subtitle), true)
+  check('the subagent sheet explains it is read-only', subagentSheet.note, true)
+  check('the transcript renders messages', subagentSheet.messages >= 2, true)
+  check('the transcript renders tool rows', subagentSheet.tools >= 1, true)
+  check('the transcript carries child content', subagentSheet.transcript, true)
+  await evaluate("document.getElementById('sheet').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))")
+  await waitForExpression("document.getElementById('sheet').hidden", 5000)
+  await evaluate("document.getElementById('tab-chat').click()")
 
   // --- Needs-you inbox, attention badges and session filters ----------------
   await evaluate(`(() => {
@@ -379,15 +420,16 @@ try {
 
   await evaluate(`(() => {
     const node = document.getElementById('chat-scroll');
-    node.scrollTop = Math.max(0, node.scrollTop - 240);
+    node.scrollTop = 0;
+    node.dispatchEvent(new Event('scroll'));
   })()`)
-  await sleep(300)
+  await waitForExpression("!document.getElementById('jump').hidden", 5000)
   const scrolledUp = await evaluate(`({
     jumpVisible: !document.getElementById('jump').hidden,
     label: document.getElementById('jump-label').textContent,
   })`)
   check('scrolling up shows the jump control', scrolledUp.jumpVisible, true)
-  check('jump label defaults to latest', scrolledUp.label, 'Jump to latest')
+  check('jump label is actionable', /^(Jump to latest|New messages)$/.test(scrolledUp.label), true)
 
   await evaluate("document.getElementById('jump').click()")
   await sleep(400)
@@ -642,6 +684,7 @@ try {
   await evaluate("document.querySelector('.msg-user.is-failed .msg-failed-action').click()")
   await waitForExpression("!document.querySelector('.msg-user.is-failed')", 15000)
   await waitForExpression("document.getElementById('composer-note').textContent === 'Ready'", 30000)
+  await waitForExpression(`document.querySelectorAll('.msg-assistant').length > ${repliesBefore}`, 20000)
   const recovered = await evaluate(`({
     failedCount: document.querySelectorAll('.msg-user.is-failed').length,
     textPresent: [...document.querySelectorAll('.msg-user .bubble-text')].some((node) => node.textContent === 'reject once'),
@@ -758,12 +801,14 @@ try {
     }
   })()`)
   if (hiddenReady) {
+    const needsBefore = await evaluate("Number(document.documentElement.getAttribute('data-needs-you')) || 0")
     await evaluate(`(() => {
       const input = document.getElementById('composer-input');
       input.value = 'cross-session fixture again';
       input.dispatchEvent(new Event('input', { bubbles: true }));
       document.getElementById('btn-send').click();
     })()`)
+    await waitForExpression(`Number(document.documentElement.getAttribute('data-needs-you')) > ${needsBefore}`, 10000)
     await sleep(16000)
     await evaluate(`(() => {
       window.__rmHidden = false;

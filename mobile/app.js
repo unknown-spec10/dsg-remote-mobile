@@ -404,6 +404,17 @@ import {
     context: null,
     contextWarned: null,
     changes: { sessionId: null, items: [], loading: false },
+    subagents: {
+      sessionId: null,
+      items: [],
+      loading: false,
+      error: '',
+      detail: null,
+      detailItems: [],
+      detailLoading: false,
+      detailError: '',
+      poll: 0
+    },
     pendingDiff: null,
     commands: { sessionId: null, available: false, items: [], reason: '', loading: false },
     commandsLoadTimer: null,
@@ -556,6 +567,7 @@ import {
       'tab-chat',
       'tab-activity',
       'tab-badge',
+      'subagents-panel',
       'banner',
       'banner-text',
       'banner-action',
@@ -933,6 +945,15 @@ import {
         break;
       case 'session.status':
         onSessionStatus(frame);
+        break;
+      case 'subagents':
+        onSubagents(frame);
+        break;
+      case 'subagents.changed':
+        onSubagentsChanged(frame);
+        break;
+      case 'subagent.history':
+        onSubagentHistory(frame);
         break;
       case 'session.updated':
         onSessionUpdated(frame);
@@ -1790,6 +1811,18 @@ import {
       clearTimeout(S.search.timer);
       S.search.inFlight = false;
       S.changes = { sessionId: session.id, items: [], loading: false };
+      clearTimeout(S.subagents.poll);
+      S.subagents = {
+        sessionId: session.id,
+        items: [],
+        loading: false,
+        error: '',
+        detail: null,
+        detailItems: [],
+        detailLoading: false,
+        detailError: '',
+        poll: 0
+      };
       S.pendingDiff = null;
       S.context = null;
       S.contextWarned = null;
@@ -1848,6 +1881,7 @@ import {
     renderChangesPanel();
     requestContext();
     requestChanges();
+    requestSubagents();
     closeSheet();
     scrollToBottom(false);
     applyShareDraft();
@@ -2254,6 +2288,7 @@ import {
   /** One per-second tick for the live reasoning clock. */
   function updateLiveTimers() {
     if (S.live) refreshReasoningHeader(S.live);
+    refreshSubagentClocks();
   }
 
   var liveFrame = 0;
@@ -7017,6 +7052,7 @@ import {
       S.activity.splice(0, S.activity.length - 600);
     }
     if (S.view === 'activity') {
+      requestSubagents();
       renderActivity();
       scrollActivityToBottom();
     } else {
@@ -7093,6 +7129,328 @@ import {
       );
     }
     return true;
+  }
+
+  /* ---------- Subagents (read-only child sessions) ------------------------ */
+
+  function subagentModeLabel(mode) {
+    if (mode === 'continuable') return 'Continuable';
+    if (mode === 'one-shot') return 'One-shot';
+    if (mode === 'external') return 'External';
+    return 'Subagent';
+  }
+
+  function subagentStatusLabel(item) {
+    if (item && item.running) return 'Running';
+    if (item && item.status === 'idle') return 'Idle';
+    return 'Unknown';
+  }
+
+  function requestSubagents() {
+    if (!S.activeSessionId || S.conn !== 'online') return;
+    S.subagents.sessionId = S.activeSessionId;
+    S.subagents.loading = true;
+    S.subagents.error = '';
+    renderSubagentsPanel();
+    sendFrame({ type: 'subagents.list', sessionId: S.activeSessionId });
+  }
+
+  function onSubagents(frame) {
+    if (!frame || frame.sessionId !== S.activeSessionId) return;
+    S.subagents.sessionId = frame.sessionId;
+    S.subagents.items = Array.isArray(frame.items) ? frame.items : [];
+    S.subagents.loading = false;
+    S.subagents.error = '';
+    renderSubagentsPanel();
+    var detail = S.subagents.detail;
+    if (detail) {
+      var fresh = S.subagents.items.find(function (item) {
+        return item.id === detail.id;
+      });
+      if (fresh) {
+        detail.running = fresh.running;
+        detail.status = fresh.status;
+        detail.updatedAt = fresh.updatedAt;
+        if (S.sheet === 'subagent') buildSheet();
+      }
+    }
+  }
+
+  function onSubagentsChanged(frame) {
+    if (!frame || frame.sessionId !== S.activeSessionId) return;
+    var item = S.subagents.items.find(function (entry) {
+      return entry.id === frame.subagentId;
+    });
+    if (!item) {
+      requestSubagents();
+      return;
+    }
+    item.running = frame.running === true;
+    item.status = item.running ? 'running' : 'idle';
+    item.updatedAt = Date.now();
+    renderSubagentsPanel();
+    if (S.subagents.detail && S.subagents.detail.id === item.id) {
+      S.subagents.detail.running = item.running;
+      S.subagents.detail.status = item.status;
+      if (S.sheet === 'subagent') buildSheet();
+      if (item.running) requestSubagentHistory(item, true);
+    }
+  }
+
+  function onSubagentHistory(frame) {
+    if (!frame || frame.subagentId !== (S.subagents.detail && S.subagents.detail.id)) return;
+    S.subagents.detailItems = Array.isArray(frame.items) ? frame.items : [];
+    S.subagents.detailLoading = false;
+    S.subagents.detailError = '';
+    if (S.sheet === 'subagent') buildSheet();
+    scheduleSubagentPoll();
+  }
+
+  function scheduleSubagentPoll() {
+    clearTimeout(S.subagents.poll);
+    S.subagents.poll = 0;
+    if (S.sheet !== 'subagent' || !S.subagents.detail || !S.subagents.detail.running) return;
+    S.subagents.poll = setTimeout(function () {
+      if (S.sheet === 'subagent' && S.subagents.detail) {
+        requestSubagentHistory(S.subagents.detail, true);
+      }
+    }, 3000);
+  }
+
+  function requestSubagentHistory(item, quiet) {
+    if (!item || !S.activeSessionId || S.conn !== 'online') return;
+    if (!quiet) {
+      S.subagents.detailLoading = true;
+      S.subagents.detailError = '';
+    }
+    if (!sendFrame({
+      type: 'subagents.history',
+      sessionId: S.activeSessionId,
+      subagentId: item.id,
+      limit: 100
+    })) {
+      S.subagents.detailLoading = false;
+      S.subagents.detailError = 'Could not load this subagent transcript.';
+      if (S.sheet === 'subagent') buildSheet();
+    }
+  }
+
+  function openSubagent(item) {
+    if (!item) return;
+    S.subagents.detail = item;
+    S.subagents.detailItems = [];
+    S.subagents.detailLoading = true;
+    S.subagents.detailError = '';
+    openSheet('subagent');
+    requestSubagentHistory(item);
+  }
+
+  function refreshSubagentClocks() {
+    if (!refs.subagentsPanel) return;
+    Array.prototype.forEach.call(
+      refs.subagentsPanel.querySelectorAll('[data-subagent-since]'),
+      function (node) {
+        var since = Number(node.getAttribute('data-subagent-since')) || 0;
+        if (since > 0) node.textContent = formatElapsed(Date.now() - since);
+      }
+    );
+  }
+
+  function renderSubagentsPanel() {
+    var panel = refs.subagentsPanel;
+    if (!panel) return;
+    var items = S.subagents.items || [];
+    var loading = S.subagents.loading;
+    var error = S.subagents.error;
+    if (!S.activeSessionId || (!items.length && !loading && !error)) {
+      panel.hidden = true;
+      panel.replaceChildren();
+      return;
+    }
+    panel.hidden = false;
+    panel.replaceChildren();
+    var running = items.filter(function (item) {
+      return item.running;
+    }).length;
+    var head = el('div', { class: 'subagents-head' });
+    head.appendChild(el('span', { class: 'subagents-title', text: 'Subagents' }));
+    head.appendChild(
+      el('span', {
+        class: 'subagents-meta',
+        text:
+          items.length +
+          (items.length === 1 ? ' child' : ' children') +
+          (running ? ' · ' + running + ' running' : '')
+      })
+    );
+    panel.appendChild(head);
+    if (error) {
+      panel.appendChild(el('p', { class: 'subagents-note', text: error }));
+      return;
+    }
+    if (loading && !items.length) {
+      panel.appendChild(el('p', { class: 'subagents-note', text: 'Looking for child sessions…' }));
+      return;
+    }
+    var list = el('div', { class: 'subagents-list' });
+    items.forEach(function (item) {
+      var rowNode = el('button', {
+        class: 'subagent-row' + (item.running ? ' is-running' : ''),
+        attrs: { type: 'button' }
+      });
+      if (item.depth > 1) {
+        rowNode.style.paddingLeft = 10 + (item.depth - 1) * 16 + 'px';
+      }
+      rowNode.appendChild(
+        el('span', {
+          class: 'subagent-orb' + (item.running ? ' is-running' : ''),
+          attrs: { 'aria-hidden': 'true' }
+        })
+      );
+      var main = el('span', { class: 'subagent-main' });
+      main.appendChild(
+        el('span', {
+          class: 'subagent-name',
+          text: item.title || item.label || 'Subagent'
+        })
+      );
+      var meta = subagentModeLabel(item.mode);
+      if (item.running) {
+        var elapsed = el('span', {
+          class: 'subagent-elapsed',
+          attrs: { 'data-subagent-since': String(item.createdAt || Date.now()) },
+          text: formatElapsed(Date.now() - (item.createdAt || Date.now()))
+        });
+        main.appendChild(el('span', { class: 'subagent-sub' }, meta + ' · ', elapsed));
+      } else {
+        main.appendChild(
+          el('span', {
+            class: 'subagent-sub',
+            text: meta + (item.updatedAt ? ' · ' + timeAgo(item.updatedAt) : '')
+          })
+        );
+      }
+      rowNode.appendChild(main);
+      rowNode.appendChild(
+        el('span', {
+          class:
+            'subagent-status' +
+            (item.running ? ' is-running' : item.status === 'idle' ? ' is-idle' : ''),
+          text: subagentStatusLabel(item)
+        })
+      );
+      rowNode.appendChild(icon('chevron-right', 'subagent-chevron'));
+      rowNode.addEventListener('click', function () {
+        openSubagent(item);
+      });
+      list.appendChild(rowNode);
+    });
+    panel.appendChild(list);
+    refreshSubagentClocks();
+  }
+
+  function subagentMessageText(item) {
+    if (!item) return '';
+    if (item.kind === 'tool') {
+      return (item.title || item.name || 'tool') + (item.ok === false ? ' failed' : '');
+    }
+    return typeof item.text === 'string' ? item.text : '';
+  }
+
+  function renderSubagentTranscript() {
+    var host = refs.sheetBody && refs.sheetBody.querySelector('.subagent-transcript');
+    if (!host) return;
+    host.replaceChildren();
+    var items = S.subagents.detailItems || [];
+    if (S.subagents.detailError) {
+      host.appendChild(el('p', { class: 'subagents-note', text: S.subagents.detailError }));
+      return;
+    }
+    if (!items.length) {
+      host.appendChild(
+        el('p', {
+          class: 'subagents-note',
+          text: S.subagents.detailLoading ? 'Loading transcript…' : 'No transcript yet.'
+        })
+      );
+      return;
+    }
+    items.forEach(function (item) {
+      if (!item) return;
+      if (item.kind === 'tool') {
+        var details = el('details', { class: 'subagent-tool' });
+        var summary = el('summary', { class: 'subagent-tool-head' });
+        summary.appendChild(
+          el('span', { class: 'subagent-tool-name', text: item.title || item.name || 'tool' })
+        );
+        summary.appendChild(
+          el('span', {
+            class: 'subagent-tool-state',
+            text: item.ok === false ? 'Failed' : 'Done'
+          })
+        );
+        details.appendChild(summary);
+        var output = item.output == null ? '' : String(item.output);
+        details.appendChild(
+          el('pre', {
+            class: 'subagent-tool-output',
+            text: output.slice(0, 4000)
+          })
+        );
+        host.appendChild(details);
+        return;
+      }
+      if (item.kind === 'user') {
+        host.appendChild(
+          el('div', { class: 'subagent-msg is-user', text: subagentMessageText(item) })
+        );
+        return;
+      }
+      if (item.kind === 'assistant') {
+        var msg = el('div', { class: 'subagent-msg is-assistant md' });
+        msg.appendChild(renderMarkdown(subagentMessageText(item)));
+        host.appendChild(msg);
+        return;
+      }
+      host.appendChild(
+        el('p', { class: 'subagents-note', text: subagentMessageText(item) })
+      );
+    });
+    host.scrollTop = host.scrollHeight;
+  }
+
+  function buildSubagentSheet() {
+    var item = S.subagents.detail;
+    if (!item) {
+      closeSheet();
+      return;
+    }
+    setSheetHead(
+      item.title || item.label || 'Subagent',
+      subagentModeLabel(item.mode) + ' · ' + subagentStatusLabel(item)
+    );
+    var body = refs.sheetBody;
+    var meta = el('div', { class: 'subagent-meta' });
+    if (item.createdAt) {
+      meta.appendChild(
+        el('span', { text: 'Started ' + timeAgo(item.createdAt) })
+      );
+    }
+    if (item.model && item.model.model) {
+      meta.appendChild(el('span', { text: item.model.model }));
+    }
+    if (item.label) meta.appendChild(el('span', { text: item.label }));
+    body.appendChild(meta);
+    body.appendChild(
+      el('p', {
+        class: 'subagents-note',
+        text: 'Read-only view. Prompting and interrupting stay on the parent session.'
+      })
+    );
+    var transcript = el('div', { class: 'subagent-transcript' });
+    body.appendChild(transcript);
+    renderSubagentTranscript();
+    setSheetFoot(null);
   }
 
   function renderActivity() {
@@ -7565,6 +7923,10 @@ import {
 
   function closeSheet() {
     if (!S.sheet) return;
+    if (S.sheet === 'subagent') {
+      clearTimeout(S.subagents.poll);
+      S.subagents.poll = 0;
+    }
     if (S.sheet === 'command-input') {
       S.commandDraft = '';
       S.commandInputItem = null;
@@ -7627,6 +7989,9 @@ import {
         break;
       case 'onboarding':
         buildOnboardingSheet();
+        break;
+      case 'subagent':
+        buildSubagentSheet();
         break;
       case 'device-name':
         buildDeviceNameSheet();

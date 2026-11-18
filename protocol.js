@@ -40,6 +40,8 @@ export const CLIENT_FRAME_TYPES = Object.freeze([
   'sessions.open',
   'sessions.search',
   'stop',
+  'subagents.history',
+  'subagents.list',
 ])
 
 /** Server → client frame types (documentation; `error`/`pong` are always sent). */
@@ -70,6 +72,9 @@ export const SERVER_FRAME_TYPES = Object.freeze([
   'session.pinned',
   'session.status',
   'session.updated',
+  'subagents',
+  'subagents.changed',
+  'subagent.history',
   'sessions',
   'sessions.found',
   'tool.end',
