@@ -11,22 +11,22 @@
  */
 'use strict';
 
-var CACHE = 'dsh-remote-v34';
+var CACHE = 'dsh-remote-v35';
 var PRECACHE = [
   '/',
-  '/app.js?v=34',
-  '/protocol.js?v=34',
-  '/lib/constants.js?v=34',
-  '/lib/errors.js?v=34',
-  '/lib/away.js?v=34',
-  '/lib/lock.js?v=34',
-  '/lib/format.js?v=34',
-  '/model/question.js?v=34',
-  '/model/history.js?v=34',
-  '/styles/tokens.css?v=34',
-  '/styles/base.css?v=34',
-  '/styles/components.css?v=34',
-  '/styles/overrides.css?v=34',
+  '/app.js?v=35',
+  '/protocol.js?v=35',
+  '/lib/constants.js?v=35',
+  '/lib/errors.js?v=35',
+  '/lib/away.js?v=35',
+  '/lib/lock.js?v=35',
+  '/lib/format.js?v=35',
+  '/model/question.js?v=35',
+  '/model/history.js?v=35',
+  '/styles/tokens.css?v=35',
+  '/styles/base.css?v=35',
+  '/styles/components.css?v=35',
+  '/styles/overrides.css?v=35',
   '/manifest.webmanifest',
   '/favicon.svg',
   '/icons/icon-192.png',

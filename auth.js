@@ -224,6 +224,21 @@ export function createAuth(options = {}) {
     return publicDevice(device)
   }
 
+  /**
+   * Rename one paired device (the phone may only rename itself).
+   * @param {string} deviceId paired-device id
+   * @param {string} name display name, trimmed to 1..40 characters
+   * @returns the public device, or null when the id is unknown
+   */
+  function renameDevice(deviceId, name) {
+    const device = devices.get(deviceId)
+    if (device === undefined) return null
+    const clean = String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, 40)
+    if (clean.length === 0) return null
+    device.name = clean
+    return publicDevice(device)
+  }
+
   function revokeAll() {
     const count = devices.size
     devices.clear()
@@ -281,6 +296,7 @@ export function createAuth(options = {}) {
     cookieMaxAgeSeconds,
     revoke,
     revokeAll,
+  renameDevice,
     setCanApprove,
     status,
     exportState,

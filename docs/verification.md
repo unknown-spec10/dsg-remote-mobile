@@ -51,7 +51,7 @@ mutate the Host, so they are not CI checks.
   context, read-only device) verified with a protocol-level mock run (all frames and
   rejections) plus static integration checks; batch B PWA/voice/notification paths are
   covered by the static/PWA checks and the HTTP surfaces listed above.
-- Static assets are versioned `?v=34` and served `no-store`, with the service worker cache
+- Static assets are versioned `?v=35` and served `no-store`, with the service worker cache
   bumped in step so an installed phone cannot pin an older bundle. Text assets are precompressed:
   `app.js` is served as ~82 KB gzip (from 363 KB) with `vary: accept-encoding`; `release-check`
   enforces raw/gzip size budgets and a 120 KB gzipped first-load shell.

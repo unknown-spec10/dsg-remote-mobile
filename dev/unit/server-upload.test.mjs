@@ -142,3 +142,28 @@ test('push preferences round-trip for the paired device', async () => {
     assert.equal(anonymous.status, 401)
   })
 })
+
+test('devices list marks the current phone and rename updates it', async () => {
+  await withServer(async ({ base, server }) => {
+    const cookie = await pair(base, server)
+    const listed = await fetch(`${base}/api/devices`, { headers: { cookie } })
+    assert.equal(listed.status, 200)
+    const devices = (await listed.json()).devices
+    assert.equal(devices.length, 1)
+    assert.equal(devices[0].current, true)
+
+    const renamed = await fetch(`${base}/api/devices/name`, {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: '  Test phone  ' }),
+    })
+    assert.equal(renamed.status, 200)
+    assert.equal((await renamed.json()).device.name, 'Test phone')
+
+    const again = await fetch(`${base}/api/devices`, { headers: { cookie } })
+    assert.equal((await again.json()).devices[0].name, 'Test phone')
+
+    const anonymous = await fetch(`${base}/api/devices`)
+    assert.equal(anonymous.status, 401)
+  })
+})

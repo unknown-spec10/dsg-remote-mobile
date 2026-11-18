@@ -1136,6 +1136,47 @@ export class RemoteMobileServer {
       return
     }
 
+    if (path === '/api/devices' && method === 'GET') {
+      const device = this.currentDevice(req)
+      if (device === null) {
+        jsonResponse(res, 401, { error: 'unauthenticated' })
+        return
+      }
+      const devices = this.auth.devices().map((entry) => ({
+        id: entry.id,
+        name: entry.name,
+        createdAt: entry.createdAt,
+        lastSeenAt: entry.lastSeenAt,
+        canApprove: entry.canApprove !== false,
+        current: entry.id === device.id,
+      }))
+      jsonResponse(res, 200, { devices })
+      return
+    }
+
+    if (path === '/api/devices/name' && method === 'POST') {
+      const device = this.currentDevice(req)
+      if (device === null) {
+        jsonResponse(res, 401, { error: 'unauthenticated' })
+        return
+      }
+      let body
+      try {
+        body = await readJsonBody(req, 4 * 1024)
+      } catch {
+        jsonResponse(res, 400, { error: 'bad-request' })
+        return
+      }
+      const renamed = this.auth.renameDevice(device.id, body?.name)
+      if (renamed === null) {
+        jsonResponse(res, 400, { error: 'bad-request' })
+        return
+      }
+      this.scheduleSave()
+      jsonResponse(res, 200, { device: renamed })
+      return
+    }
+
     if (path === '/api/preview' && method === 'GET') {
       const device = this.currentDevice(req)
       if (device === null) {

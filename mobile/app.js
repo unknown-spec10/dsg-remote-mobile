@@ -3,8 +3,8 @@ import {
   HISTORY_MAX_LIMIT,
   MAX_ATTACHMENTS,
   MAX_UPLOAD_BYTES
-} from './protocol.js?v=34';
-import { HISTORY_PAGE, MAX_TOOL_OUTPUT } from './lib/constants.js?v=34';
+} from './protocol.js?v=35';
+import { HISTORY_PAGE, MAX_TOOL_OUTPUT } from './lib/constants.js?v=35';
 import {
   fmtClock,
   fmtMsgTime,
@@ -14,11 +14,11 @@ import {
   formatElapsed,
   isoTime,
   timeAgo
-} from './lib/format.js?v=34';
-import { awayHeadline, summarizeAway } from './lib/away.js?v=34';
-import { debugError, describeServerError, setDebugLogging } from './lib/errors.js?v=34';
-import { DECISION_GRACE_MS, decisionLockRequired } from './lib/lock.js?v=34';
-import { normalizeHistoryItem } from './model/history.js?v=34';
+} from './lib/format.js?v=35';
+import { awayHeadline, summarizeAway } from './lib/away.js?v=35';
+import { debugError, describeServerError, setDebugLogging } from './lib/errors.js?v=35';
+import { DECISION_GRACE_MS, decisionLockRequired } from './lib/lock.js?v=35';
+import { normalizeHistoryItem } from './model/history.js?v=35';
 import {
   answerForQuestion,
   answerSummary,
@@ -45,7 +45,7 @@ import {
   questionIndex,
   questionKey,
   recommendedOptions
-} from './model/question.js?v=34';
+} from './model/question.js?v=35';
 /* ==========================================================================
    DSH Remote — mobile SPA
    Vanilla JS, zero dependencies, no build step.
@@ -448,6 +448,7 @@ import {
 
     /* Web Push + resume recovery. The service worker owns delivery; this page
        owns the subscription lifecycle and reports foreground visibility. */
+    devices: [],
     pushPrefs: null,
     push: {
       capability: 'unsupported',
@@ -7586,6 +7587,12 @@ import {
       case 'push-prefs':
         buildPushPrefsSheet();
         break;
+      case 'devices':
+        buildDevicesSheet();
+        break;
+      case 'device-name':
+        buildDeviceNameSheet();
+        break;
       case 'model':
         buildModelSheet();
         break;
@@ -8787,6 +8794,159 @@ import {
     );
   }
 
+  async function openDevicesSheet() {
+    openSheet('devices');
+    try {
+      var result = await fetchJSON('/api/devices');
+      if (result && result.data && Array.isArray(result.data.devices)) {
+        S.devices = result.data.devices;
+      }
+    } catch (err) {
+      /* the sheet shows the empty state */
+    }
+    if (S.sheet === 'devices') buildSheet();
+  }
+
+  function buildDevicesSheet() {
+    setSheetHead(
+      'Devices',
+      S.devices.length ? S.devices.length + ' paired' : 'Pairing devices'
+    );
+    var body = refs.sheetBody;
+    if (!S.devices.length) {
+      body.appendChild(
+        el('p', { class: 'sheet-note', text: 'No paired devices reported yet.' })
+      );
+    } else {
+      S.devices.forEach(function (device) {
+        var sub = [];
+        if (device.current) sub.push('This phone');
+        sub.push(device.canApprove === false ? 'View only' : 'Can approve');
+        if (device.lastSeenAt) sub.push('Seen ' + timeAgo(device.lastSeenAt));
+        body.appendChild(
+          row({
+            icon: 'device',
+            title: device.name || 'Phone',
+            sub: sub.join(' · '),
+            trailing: device.current
+              ? el('span', { class: 'row-meta', text: 'Edit name' })
+              : null,
+            onClick: device.current
+              ? function () {
+                  openSheet('device-name');
+                }
+              : null
+          })
+        );
+      });
+    }
+    body.appendChild(
+      el('p', {
+        class: 'sheet-note',
+        text: 'Approval roles and revoking other devices are managed from the desktop pairing panel.'
+      })
+    );
+    setSheetFoot(null);
+  }
+
+  function buildDeviceNameSheet() {
+    setSheetHead('Device name', S.device ? S.device.name : null);
+    var body = refs.sheetBody;
+    var input = el('input', {
+      class: 'sheet-search',
+      attrs: {
+        type: 'text',
+        maxlength: '40',
+        placeholder: 'Phone name',
+        'aria-label': 'Device name',
+        autocomplete: 'off'
+      }
+    });
+    input.value = S.device && S.device.name ? S.device.name : '';
+    body.appendChild(input);
+    var save = el('button', {
+      class: 'btn btn-primary btn-block',
+      attrs: { type: 'button' },
+      text: 'Save name'
+    });
+    save.addEventListener('click', function () {
+      var name = input.value.trim();
+      if (!name) {
+        toast('Enter a device name.');
+        return;
+      }
+      postJSON('/api/devices/name', { name: name }).then(
+        function (result) {
+          if (!result || !result.ok || !result.data || !result.data.device) {
+            toast('Could not rename this device.');
+            return;
+          }
+          S.device = normalizeDevice(result.data.device) || S.device;
+          var found = S.devices.find(function (entry) {
+            return entry.id === S.device.id;
+          });
+          if (found) found.name = S.device.name;
+          closeSheet();
+          toast('Device renamed.');
+        },
+        function () {
+          toast('Could not rename this device.');
+        }
+      );
+    });
+    body.appendChild(save);
+    setSheetFoot(null);
+    window.requestAnimationFrame(function () {
+      try {
+        input.focus({ preventScroll: true });
+      } catch (err) {
+        /* ignore */
+      }
+    });
+  }
+
+  function transcriptForSharing() {
+    var lines = [];
+    S.messages.slice(-120).forEach(function (item) {
+      if (!item) return;
+      if (item.kind === 'user' && item.text) lines.push('You: ' + item.text);
+      else if (item.kind === 'assistant' && item.text) lines.push('Agent: ' + item.text);
+      else if (item.kind === 'tool') {
+        lines.push('Tool ' + (item.name || 'tool') + ': ' + (item.title || ''));
+        if (item.output) lines.push(String(item.output).slice(0, 500));
+      }
+    });
+    return lines.join('\n\n').slice(0, 16000);
+  }
+
+  function shareTranscript() {
+    var text = transcriptForSharing();
+    if (!text) {
+      toast('Nothing to share yet.');
+      return;
+    }
+    var title = S.session ? S.session.title : 'DSH Remote transcript';
+    if (navigator.share) {
+      navigator
+        .share({ title: title, text: text })
+        .catch(function () {
+          /* the user dismissed the share sheet */
+        });
+      return;
+    }
+    copyToClipboard(text, function () {
+      toast('Transcript copied.');
+    });
+  }
+
+  function copySessionLink() {
+    if (!S.activeSessionId) return;
+    var link = location.origin + '/?session=' + encodeURIComponent(S.activeSessionId);
+    copyToClipboard(link, function () {
+      toast('Session link copied.');
+    });
+  }
+
   function buildPushPrefsSheet() {
     setSheetHead('Quiet hours', 'Notifications are evaluated on the Host');
     var body = refs.sheetBody;
@@ -9085,6 +9245,22 @@ import {
           onClick: openCommands
         })
       );
+      body.appendChild(
+        row({
+          icon: 'link',
+          title: 'Share transcript',
+          sub: 'Share or copy this conversation',
+          onClick: shareTranscript
+        })
+      );
+      body.appendChild(
+        row({
+          icon: 'copy',
+          title: 'Copy session link',
+          sub: 'Open this session on another paired device',
+          onClick: copySessionLink
+        })
+      );
     }
 
     body.appendChild(el('p', { class: 'sheet-section', text: 'Appearance' }));
@@ -9206,6 +9382,15 @@ import {
     );
 
     body.appendChild(el('div', { class: 'sheet-divider' }));
+
+    body.appendChild(
+      row({
+        icon: 'device',
+        title: 'Devices',
+        sub: S.devices.length ? S.devices.length + ' paired' : 'See paired phones',
+        onClick: openDevicesSheet
+      })
+    );
 
     body.appendChild(
       row({
@@ -9971,7 +10156,8 @@ import {
   async function loadPushPrefs() {
     if (S.phase !== 'app') return;
     try {
-      var data = await fetchJSON('/api/push/prefs');
+      var result = await fetchJSON('/api/push/prefs');
+      var data = result && result.data;
       if (data && data.prefs && typeof data.prefs === 'object') {
         S.pushPrefs = data.prefs;
       }

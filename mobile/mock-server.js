@@ -2511,6 +2511,44 @@ async function handleRequest(req, res) {
     return;
   }
 
+  if (path === '/api/devices' && req.method === 'GET') {
+    const current = deviceForRequest(req);
+    if (!current) {
+      sendJson(res, 401, { error: 'unauthenticated' });
+      return;
+    }
+    sendJson(res, 200, {
+      devices: devices.map((entry) => ({
+        id: entry.id,
+        name: entry.name,
+        createdAt: entry.createdAt,
+        lastSeenAt: entry.lastSeenAt || entry.createdAt,
+        canApprove: true,
+        current: entry.id === current.id
+      }))
+    });
+    return;
+  }
+
+  if (path === '/api/devices/name' && req.method === 'POST') {
+    const current = deviceForRequest(req);
+    if (!current) {
+      sendJson(res, 401, { error: 'unauthenticated' });
+      return;
+    }
+    const body = await readJsonBody(req, 4 * 1024);
+    const name = String(body?.name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (!name) {
+      sendJson(res, 400, { error: 'bad-request' });
+      return;
+    }
+    current.name = name;
+    sendJson(res, 200, {
+      device: { id: current.id, name: current.name, createdAt: current.createdAt }
+    });
+    return;
+  }
+
   if (path === '/api/state' && req.method === 'GET') {
     const device = deviceForRequest(req);
     sendJson(res, 200, {

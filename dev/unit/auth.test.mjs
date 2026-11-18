@@ -69,3 +69,14 @@ test('state export/import keeps the approval flag and device identity', () => {
   assert.equal(devices[0].id, paired.device.id)
   assert.equal(devices[0].canApprove, false)
 })
+
+test('a device can rename itself with a trimmed, bounded name', () => {
+  const auth = createAuth({ secret: secret('e'), log })
+  const paired = auth.pairWithToken(auth.status().token, 'UA', '127.0.0.1')
+  const renamed = auth.renameDevice(paired.device.id, '  Kitchen   phone  ')
+  assert.equal(renamed.name, 'Kitchen phone')
+  assert.equal(auth.renameDevice(paired.device.id, '   '), null)
+  assert.equal(auth.renameDevice('missing', 'Nope'), null)
+  const long = auth.renameDevice(paired.device.id, 'x'.repeat(80))
+  assert.equal(long.name.length, 40)
+})

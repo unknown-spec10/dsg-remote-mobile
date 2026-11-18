@@ -66,6 +66,9 @@ rename, queue item/edit, diff, commands, command-input, plus dialogs (question/a
 ## Chat, approvals, questions
 
 - Streaming assistant text/reasoning, tool cards nested inside the turn's thinking block, and step activity.
+- **Devices** lists paired phones (current/role/last seen) and lets this phone rename itself;
+  approval roles and revoking other devices stay desktop-only. Session actions add **Share
+  transcript** and **Copy session link** (`/?session=<id>`).
 - Notification preferences are per device and enforced **on the Host**, so they work with the
   page closed: mute (test pushes still arrive), decisions-only, and quiet hours with the phone's
   UTC offset. Test pushes bypass every preference. Store: `push-policy.js` + `/api/push/prefs`.
