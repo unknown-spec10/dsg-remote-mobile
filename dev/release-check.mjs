@@ -96,7 +96,7 @@ assert.match(patch, /port:\s*3456/, 'cordis.patch.yml must keep the documented d
 
 // Everything the plugin needs at runtime or in its public docs.
 const required = [
-  'index.js', 'client.js', 'bridge.js', 'server.js', 'auth.js', 'push.js', 'qr.js', 'protocol.js',
+  'index.js', 'client.js', 'bridge.js', 'server.js', 'auth.js', 'push.js', 'qr.js', 'protocol.js', 'push-policy.js',
   'cordis.patch.yml', 'icon.svg',
   'locale/en.json',
   'vendor/qrcode.js', 'vendor/LICENSE',

@@ -3,8 +3,8 @@ import {
   HISTORY_MAX_LIMIT,
   MAX_ATTACHMENTS,
   MAX_UPLOAD_BYTES
-} from './protocol.js?v=33';
-import { HISTORY_PAGE, MAX_TOOL_OUTPUT } from './lib/constants.js?v=33';
+} from './protocol.js?v=34';
+import { HISTORY_PAGE, MAX_TOOL_OUTPUT } from './lib/constants.js?v=34';
 import {
   fmtClock,
   fmtMsgTime,
@@ -14,11 +14,11 @@ import {
   formatElapsed,
   isoTime,
   timeAgo
-} from './lib/format.js?v=33';
-import { awayHeadline, summarizeAway } from './lib/away.js?v=33';
-import { debugError, describeServerError, setDebugLogging } from './lib/errors.js?v=33';
-import { DECISION_GRACE_MS, decisionLockRequired } from './lib/lock.js?v=33';
-import { normalizeHistoryItem } from './model/history.js?v=33';
+} from './lib/format.js?v=34';
+import { awayHeadline, summarizeAway } from './lib/away.js?v=34';
+import { debugError, describeServerError, setDebugLogging } from './lib/errors.js?v=34';
+import { DECISION_GRACE_MS, decisionLockRequired } from './lib/lock.js?v=34';
+import { normalizeHistoryItem } from './model/history.js?v=34';
 import {
   answerForQuestion,
   answerSummary,
@@ -45,7 +45,7 @@ import {
   questionIndex,
   questionKey,
   recommendedOptions
-} from './model/question.js?v=33';
+} from './model/question.js?v=34';
 /* ==========================================================================
    DSH Remote — mobile SPA
    Vanilla JS, zero dependencies, no build step.
@@ -448,6 +448,7 @@ import {
 
     /* Web Push + resume recovery. The service worker owns delivery; this page
        owns the subscription lifecycle and reports foreground visibility. */
+    pushPrefs: null,
     push: {
       capability: 'unsupported',
       permission: 'default',
@@ -1183,6 +1184,7 @@ import {
 
   function startApp(state) {
     S.phase = 'app';
+    loadPushPrefs();
     S.paired = true;
     if (state) {
       if (state.device) S.device = normalizeDevice(state.device);
@@ -7581,6 +7583,9 @@ import {
       case 'recap':
         buildAwaySheet();
         break;
+      case 'push-prefs':
+        buildPushPrefsSheet();
+        break;
       case 'model':
         buildModelSheet();
         break;
@@ -8782,6 +8787,67 @@ import {
     );
   }
 
+  function buildPushPrefsSheet() {
+    setSheetHead('Quiet hours', 'Notifications are evaluated on the Host');
+    var body = refs.sheetBody;
+    var prefs = pushPrefsOrDefault();
+    body.appendChild(
+      el('p', {
+        class: 'sheet-note',
+        text: 'Choose a local time window with no background alerts. Test pushes still arrive.'
+      })
+    );
+    var rowNode = el('div', { class: 'field-row' });
+    function hourField(label, value) {
+      var wrap = el('label', { class: 'field' });
+      wrap.appendChild(el('span', { class: 'field-label', text: label }));
+      var input = el('input', {
+        class: 'sheet-search',
+        attrs: {
+          type: 'number',
+          min: '0',
+          max: '23',
+          inputmode: 'numeric',
+          'aria-label': label
+        }
+      });
+      input.value = value === null || value === undefined ? '' : String(value);
+      wrap.appendChild(input);
+      return { wrap: wrap, input: input };
+    }
+    var start = hourField('From (hour)', prefs.quietStart);
+    var end = hourField('To (hour)', prefs.quietEnd);
+    rowNode.append(start.wrap, end.wrap);
+    body.appendChild(rowNode);
+    var save = el('button', {
+      class: 'btn btn-primary btn-block',
+      attrs: { type: 'button' },
+      text: 'Save quiet hours'
+    });
+    save.addEventListener('click', function () {
+      var startValue = start.input.value.trim();
+      var endValue = end.input.value.trim();
+      var startHour = startValue === '' ? null : Number(startValue);
+      var endHour = endValue === '' ? null : Number(endValue);
+      savePushPrefs({ quietStart: startHour, quietEnd: endHour });
+      closeSheet();
+      toast('Notification settings saved.');
+    });
+    body.appendChild(save);
+    var off = el('button', {
+      class: 'btn btn-ghost btn-block',
+      attrs: { type: 'button' },
+      text: 'Turn quiet hours off'
+    });
+    off.addEventListener('click', function () {
+      savePushPrefs({ quietStart: null, quietEnd: null });
+      closeSheet();
+      toast('Quiet hours off.');
+    });
+    body.appendChild(off);
+    setSheetFoot(null);
+  }
+
   function buildContextSheet() {
     setSheetHead(
       'Context',
@@ -9043,6 +9109,42 @@ import {
         onClick: function () {
           if (pushStatus() === 'enabled') disablePushNotifications();
           else enablePushNotifications();
+        }
+      })
+    );
+    body.appendChild(
+      row({
+        icon: 'bell',
+        title: 'Mute notifications',
+        sub: pushPrefsOrDefault().muted
+          ? 'Only the test push will arrive'
+          : 'Silence background alerts',
+        trailing: switchNode(pushPrefsOrDefault().muted, 'Mute notifications'),
+        onClick: function () {
+          savePushPrefs({ muted: !pushPrefsOrDefault().muted });
+        }
+      })
+    );
+    body.appendChild(
+      row({
+        icon: 'alert',
+        title: 'Only decisions',
+        sub: 'Approvals and questions only; skip reply/completion alerts',
+        trailing: switchNode(pushPrefsOrDefault().decisionsOnly, 'Only decisions'),
+        onClick: function () {
+          savePushPrefs({
+            decisionsOnly: !pushPrefsOrDefault().decisionsOnly
+          });
+        }
+      })
+    );
+    body.appendChild(
+      row({
+        icon: 'clock',
+        title: 'Quiet hours',
+        sub: pushPrefsSummary(),
+        onClick: function () {
+          openSheet('push-prefs');
         }
       })
     );
@@ -9835,6 +9937,66 @@ import {
     }).catch(function () {
       /* best effort: the row falls back to Off and the user can retry */
     });
+  }
+
+  function pushPrefsOrDefault() {
+    return (
+      S.pushPrefs || {
+        muted: false,
+        decisionsOnly: false,
+        quietStart: null,
+        quietEnd: null,
+        utcOffsetMinutes: 0
+      }
+    );
+  }
+
+  function pushPrefsSummary() {
+    var prefs = pushPrefsOrDefault();
+    if (prefs.muted) return 'Muted (test pushes still arrive)';
+    var parts = [];
+    if (prefs.decisionsOnly) parts.push('Decisions only');
+    if (prefs.quietStart !== null && prefs.quietEnd !== null && prefs.quietStart !== prefs.quietEnd) {
+      parts.push(
+        'Quiet ' +
+          String(prefs.quietStart).padStart(2, '0') +
+          ':00–' +
+          String(prefs.quietEnd).padStart(2, '0') +
+          ':00'
+      );
+    }
+    return parts.length ? parts.join(' · ') : 'All background alerts';
+  }
+
+  async function loadPushPrefs() {
+    if (S.phase !== 'app') return;
+    try {
+      var data = await fetchJSON('/api/push/prefs');
+      if (data && data.prefs && typeof data.prefs === 'object') {
+        S.pushPrefs = data.prefs;
+      }
+    } catch (err) {
+      /* keep defaults */
+    }
+  }
+
+  function savePushPrefs(patch) {
+    var next = Object.assign({}, pushPrefsOrDefault(), patch);
+    next.utcOffsetMinutes = -new Date().getTimezoneOffset();
+    S.pushPrefs = next;
+    if (S.sheet === 'menu' || S.sheet === 'push-prefs') buildSheet();
+    postJSON('/api/push/prefs', next).then(
+      function (result) {
+        if (result && result.ok && result.data && result.data.prefs) {
+          S.pushPrefs = result.data.prefs;
+        } else {
+          toast('Could not save notification settings.');
+        }
+      },
+      function () {
+        toast('Could not save notification settings.');
+      }
+    );
   }
 
   function refreshPushStatus() {

@@ -115,7 +115,14 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const PUSH_ECDH = createECDH('prime256v1');
 PUSH_ECDH.generateKeys();
 const PUSH_PUBLIC_KEY = PUSH_ECDH.getPublicKey().toString('base64url');
-const pushSubscriptions = new Map(); // endpoint -> { endpoint, deviceId, subscription }
+const pushSubscriptions = new Map();
+let mockPushPrefs = {
+  muted: false,
+  decisionsOnly: false,
+  quietStart: null,
+  quietEnd: null,
+  utcOffsetMinutes: 0
+}; // endpoint -> { endpoint, deviceId, subscription }
 const deviceVisibility = new Map(); // deviceId -> boolean
 
 function log(...args) {
@@ -2564,7 +2571,25 @@ async function handleRequest(req, res) {
       sendJson(res, 200, { ok: true });
       return;
     }
-    if (path === '/api/push/report') {
+    if (path === '/api/push/prefs') {
+    if (req.method === 'GET') {
+      sendJson(res, 200, { prefs: mockPushPrefs });
+      return;
+    }
+    if (req.method === 'POST') {
+      const body = await readJsonBody(req, 4 * 1024);
+      mockPushPrefs = {
+        muted: body?.muted === true,
+        decisionsOnly: body?.decisionsOnly === true,
+        quietStart: Number.isInteger(body?.quietStart) ? body.quietStart : null,
+        quietEnd: Number.isInteger(body?.quietEnd) ? body.quietEnd : null,
+        utcOffsetMinutes: Number.isFinite(body?.utcOffsetMinutes) ? body.utcOffsetMinutes : 0
+      };
+      sendJson(res, 200, { prefs: mockPushPrefs });
+      return;
+    }
+  }
+  if (path === '/api/push/report') {
       /* Service-worker/SPA diagnostics are a bounded no-op in the mock. */
       sendJson(res, 200, { ok: true });
       return;

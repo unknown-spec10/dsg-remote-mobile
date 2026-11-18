@@ -115,3 +115,30 @@ test('upload transfers the exact bytes and returns bridge metadata', async () =>
     assert.deepEqual([...call.upload.data], [...bytes])
   })
 })
+
+test('push preferences round-trip for the paired device', async () => {
+  await withServer(async ({ base, server }) => {
+    const cookie = await pair(base, server)
+    const before = await fetch(`${base}/api/push/prefs`, { headers: { cookie } })
+    assert.equal(before.status, 200)
+    assert.equal((await before.json()).prefs.muted, false)
+
+    const saved = await fetch(`${base}/api/push/prefs`, {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ muted: true, decisionsOnly: true, quietStart: 22, quietEnd: 7, utcOffsetMinutes: 330 }),
+    })
+    assert.equal(saved.status, 200)
+    const prefs = (await saved.json()).prefs
+    assert.equal(prefs.muted, true)
+    assert.equal(prefs.decisionsOnly, true)
+    assert.equal(prefs.quietStart, 22)
+    assert.equal(prefs.quietEnd, 7)
+
+    const after = await fetch(`${base}/api/push/prefs`, { headers: { cookie } })
+    assert.deepEqual((await after.json()).prefs, prefs)
+
+    const anonymous = await fetch(`${base}/api/push/prefs`)
+    assert.equal(anonymous.status, 401)
+  })
+})

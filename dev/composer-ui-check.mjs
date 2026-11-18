@@ -702,6 +702,31 @@ try {
   check('dropping a file attaches it', dropped.attached, true)
   check('the drop target state clears', dropped.dragoverCleared, true)
 
+  // --- Notification preferences ---------------------------------------------
+  await evaluate("document.getElementById('btn-menu').click()")
+  await waitForExpression("!document.getElementById('sheet').hidden && [...document.querySelectorAll('.row-title')].some((node) => node.textContent === 'Mute notifications')", 5000)
+  await evaluate(`[...document.querySelectorAll('.row')].find((row) => row.querySelector('.row-title')?.textContent === 'Mute notifications').click()`)
+  await waitForExpression("[...document.querySelectorAll('.row')].some((row) => row.querySelector('.row-title')?.textContent === 'Mute notifications' && /Only the test push/.test(row.textContent))", 5000)
+  check('muting notifications updates the menu', true, true)
+  await evaluate(`[...document.querySelectorAll('.row')].find((row) => row.querySelector('.row-title')?.textContent === 'Mute notifications').click()`)
+  await waitForExpression("[...document.querySelectorAll('.row')].some((row) => row.querySelector('.row-title')?.textContent === 'Mute notifications' && /Silence background alerts/.test(row.textContent))", 5000)
+  check('unmuting notifications updates the menu', true, true)
+  await evaluate(`[...document.querySelectorAll('.row')].find((row) => row.querySelector('.row-title')?.textContent === 'Quiet hours').click()`)
+  await waitForExpression("document.getElementById('sheet-title').textContent === 'Quiet hours'", 5000)
+  await evaluate(`(() => {
+    const inputs = [...document.querySelectorAll('#sheet-body input[type="number"]')];
+    if (inputs[0]) { inputs[0].value = '22'; inputs[0].dispatchEvent(new Event('input', { bubbles: true })); }
+    if (inputs[1]) { inputs[1].value = '7'; inputs[1].dispatchEvent(new Event('input', { bubbles: true })); }
+    const save = [...document.querySelectorAll('#sheet-body button')].find((button) => button.textContent === 'Save quiet hours');
+    if (save) save.click();
+  })()`)
+  await waitForExpression("document.getElementById('sheet').hidden", 5000)
+  await evaluate("document.getElementById('btn-menu').click()")
+  await waitForExpression("!document.getElementById('sheet').hidden && /Quiet 22:00/.test(document.getElementById('sheet-body').textContent)", 5000)
+  check('quiet hours are saved and summarized', true, true)
+  await evaluate("document.getElementById('sheet').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))")
+  await waitForExpression("document.getElementById('sheet').hidden", 5000)
+
   // --- Away recap: events that arrived while the page was hidden ------------
   const hiddenReady = await evaluate(`(() => {
     try {

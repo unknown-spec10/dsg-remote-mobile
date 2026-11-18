@@ -13,6 +13,7 @@ import { gzipSync } from 'node:zlib'
 import { createAuth, equals } from './auth.js'
 import { createPushService } from './push.js'
 import { qrSvg } from './qr.js'
+import { DEFAULT_PUSH_PREFS, normalizePushPrefs, pushAllowed } from './push-policy.js'
 import {
   HISTORY_DEFAULT_LIMIT,
   HISTORY_MAX_LIMIT,
@@ -522,6 +523,7 @@ export class RemoteMobileServer {
     this.sessionRefreshTimer = null
     // Web Push service (VAPID key + subscriptions), created in start().
     this.push = null
+    this.pushPrefs = new Map()
     // deviceId -> whether that device currently has a foreground/visible phone
     // page. Absent means "unknown", which is treated as not visible.
     this.deviceVisibility = new Map()
@@ -578,6 +580,14 @@ export class RemoteMobileServer {
       : randomBytes(32).toString('base64url')
     this.auth = createAuth({ secret, log: this.log })
     if (persisted !== null) this.auth.importState(persisted)
+    this.pushPrefs = new Map()
+    if (persisted !== null && persisted.pushPrefs && typeof persisted.pushPrefs === 'object') {
+      for (const [deviceId, raw] of Object.entries(persisted.pushPrefs)) {
+        if (typeof deviceId === 'string' && deviceId.length > 0) {
+          this.pushPrefs.set(deviceId, normalizePushPrefs(raw))
+        }
+      }
+    }
     // Real Web Push: VAPID keys are generated once and restored from the same
     // state file (the `push` field, absent in state files written by older
     // versions). Subscriptions belong to paired devices and survive restarts.
@@ -888,6 +898,7 @@ export class RemoteMobileServer {
     const tmp = `${this.statePath}.tmp`
     try {
       const state = this.auth.exportState()
+      state.pushPrefs = Object.fromEntries(this.pushPrefs)
       if (this.push !== null) {
         // Drop subscriptions of devices that were revoked (or evicted by the
         // pairing device cap), then persist the VAPID key and subscriptions
@@ -1099,8 +1110,11 @@ export class RemoteMobileServer {
       return
     }
 
-    if (path.startsWith('/api/push/') && method === 'POST') {
-      await this.handlePushApi(req, res, path)
+    if (
+      path.startsWith('/api/push/') &&
+      (method === 'POST' || (path === '/api/push/prefs' && method === 'GET'))
+    ) {
+      await this.handlePushApi(req, res, path, method)
       return
     }
 
@@ -1312,7 +1326,7 @@ export class RemoteMobileServer {
    * because it is intentionally public. A device can only remove its own
    * endpoint, never another paired device's.
    */
-  async handlePushApi(req, res, path) {
+  async handlePushApi(req, res, path, method) {
     if (this.push === null) {
       jsonResponse(res, 503, { error: 'starting' })
       return
@@ -1322,6 +1336,18 @@ export class RemoteMobileServer {
       jsonResponse(res, 401, { error: 'unauthenticated' })
       return
     }
+    if (path === '/api/push/prefs' && method === 'GET') {
+      const device = this.currentDevice(req)
+      if (device === null) {
+        jsonResponse(res, 401, { error: 'unauthenticated' })
+        return
+      }
+      jsonResponse(res, 200, {
+        prefs: this.pushPrefs.get(device.id) ?? DEFAULT_PUSH_PREFS,
+      })
+      return
+    }
+
     let body
     try {
       body = await readJsonBody(req, 8 * 1024)
@@ -1329,6 +1355,23 @@ export class RemoteMobileServer {
       jsonResponse(res, 400, { error: 'bad-request' })
       return
     }
+    if (path === '/api/push/prefs' && method === 'POST') {
+      const device = this.currentDevice(req)
+      if (device === null) {
+        jsonResponse(res, 401, { error: 'unauthenticated' })
+        return
+      }
+      if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+        jsonResponse(res, 400, { error: 'bad-request' })
+        return
+      }
+      const prefs = normalizePushPrefs(body)
+      this.pushPrefs.set(device.id, prefs)
+      this.scheduleSave()
+      jsonResponse(res, 200, { prefs })
+      return
+    }
+
     if (path === '/api/push/subscribe') {
       const endpoint = typeof body.subscription?.endpoint === 'string' ? body.subscription.endpoint : ''
       const owned = this.push.subscriptions(device.id)
@@ -2225,7 +2268,11 @@ export class RemoteMobileServer {
       this.pushTags.set(tag, now)
       let sent = 0
       let gone = 0
+      const kind = typeof payload?.kind === 'string' ? payload.kind : ''
       for (const subscription of this.push.subscriptions()) {
+        if (!pushAllowed(this.pushPrefs.get(subscription.deviceId), kind, now)) {
+          continue
+        }
         let result
         try {
           result = await this.push.sendNotification(subscription, payload)

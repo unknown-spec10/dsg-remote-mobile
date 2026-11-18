@@ -66,6 +66,9 @@ rename, queue item/edit, diff, commands, command-input, plus dialogs (question/a
 ## Chat, approvals, questions
 
 - Streaming assistant text/reasoning, tool cards nested inside the turn's thinking block, and step activity.
+- Notification preferences are per device and enforced **on the Host**, so they work with the
+  page closed: mute (test pushes still arrive), decisions-only, and quiet hours with the phone's
+  UTC offset. Test pushes bypass every preference. Store: `push-policy.js` + `/api/push/prefs`.
 - Composer drafts are per session (text only, memory only): switching sessions clears the box,
   switching back restores that session's text; a successful send deletes it.
 - Typing `/` opens an inline command palette (arrow keys/Tab/Enter, Escape closes) fed by the
