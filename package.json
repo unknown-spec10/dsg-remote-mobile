@@ -20,7 +20,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test:unit": "node --test dev/unit/auth.test.mjs dev/unit/server-upload.test.mjs dev/unit/lock.test.mjs",
+    "test:unit": "node --test dev/unit/auth.test.mjs dev/unit/server-upload.test.mjs dev/unit/lock.test.mjs dev/unit/away.test.mjs",
     "check": "node dev/release-check.mjs && node dev/protocol-check.mjs && node dev/server-smoke.mjs && node dev/changes-bridge-check.mjs && node dev/spa-check.mjs && node dev/static-check.mjs && node dev/client-check.mjs && node dev/push-check.mjs && node dev/desk-auth-check.mjs && node dev/toggle-check.mjs",
     "check:ui": "node dev/question-ui-check.mjs && node dev/composer-ui-check.mjs"
   },

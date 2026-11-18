@@ -53,6 +53,7 @@ const STATIC_FILES = new Map([
   ['/protocol.js', { file: '../protocol.js', type: 'text/javascript; charset=utf-8' }],
   ['/lib/constants.js', { file: 'lib/constants.js', type: 'text/javascript; charset=utf-8' }],
   ['/lib/errors.js', { file: 'lib/errors.js', type: 'text/javascript; charset=utf-8' }],
+  ['/lib/away.js', { file: 'lib/away.js', type: 'text/javascript; charset=utf-8' }],
   ['/lib/lock.js', { file: 'lib/lock.js', type: 'text/javascript; charset=utf-8' }],
   ['/lib/format.js', { file: 'lib/format.js', type: 'text/javascript; charset=utf-8' }],
   ['/model/question.js', { file: 'model/question.js', type: 'text/javascript; charset=utf-8' }],

@@ -74,6 +74,7 @@ const STATIC_FILES = {
   '/protocol.js': '../protocol.js',
   '/lib/constants.js': 'lib/constants.js',
   '/lib/errors.js': 'lib/errors.js',
+  '/lib/away.js': 'lib/away.js',
   '/lib/lock.js': 'lib/lock.js',
   '/lib/format.js': 'lib/format.js',
   '/model/question.js': 'model/question.js',

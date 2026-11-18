@@ -58,6 +58,8 @@ the desktop-style project grouping, the chat surface and the Host command palett
   numbered or checkbox options, a "Recommended" badge and preselection, a free-text answer,
   per-question Skip, and inline completion feedback. Plan-review requests render as an
   Approve / Request changes decision.
+- **Away recap** — returning after 15+ s with activity shows what was approved, asked, finished
+  or failed while you were gone.
 - **Needs-you inbox** — unresolved approvals and questions across every session, with a session
   badge, All/Needs you/Running filters, a title count and a PWA app badge.
 - **Decision lock** — when app lock is on, approving or answering requires a biometric check within

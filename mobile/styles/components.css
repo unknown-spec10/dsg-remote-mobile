@@ -3281,6 +3281,45 @@
   position: relative;
 }
 
+/* "While you were away" recap bar above the transcript. */
+.away-recap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 12px 0;
+  padding: 9px 10px 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+}
+
+.away-recap-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.away-recap .btn {
+  flex: none;
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.away-recap-dismiss {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
 /* Risk chips on approval cards. */
 .risk-chip {
   display: inline-flex;

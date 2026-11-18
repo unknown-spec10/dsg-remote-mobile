@@ -104,6 +104,7 @@ try {
     '/protocol.js',
     '/lib/constants.js',
     '/lib/errors.js',
+    '/lib/away.js',
     '/lib/lock.js',
     '/lib/format.js',
     '/model/question.js',

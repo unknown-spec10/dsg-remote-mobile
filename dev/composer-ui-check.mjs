@@ -700,6 +700,50 @@ try {
   check('dropping a file attaches it', dropped.attached, true)
   check('the drop target state clears', dropped.dragoverCleared, true)
 
+  // --- Away recap: events that arrived while the page was hidden ------------
+  const hiddenReady = await evaluate(`(() => {
+    try {
+      window.__rmHidden = true;
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => window.__rmHidden });
+      document.dispatchEvent(new Event('visibilitychange'));
+      return document.hidden === true;
+    } catch (err) {
+      return false;
+    }
+  })()`)
+  if (hiddenReady) {
+    await evaluate(`(() => {
+      const input = document.getElementById('composer-input');
+      input.value = 'cross-session fixture again';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('btn-send').click();
+    })()`)
+    await sleep(16000)
+    await evaluate(`(() => {
+      window.__rmHidden = false;
+      document.dispatchEvent(new Event('visibilitychange'));
+    })()`)
+    await waitForExpression("!!document.getElementById('away-recap')", 5000)
+    const recap = await evaluate(`(() => {
+      const bar = document.getElementById('away-recap');
+      return {
+        text: bar ? bar.textContent : '',
+        review: !!bar && [...bar.querySelectorAll('button')].some((button) => button.textContent === 'Review'),
+      };
+    })()`)
+    check('an away recap appears after hidden activity', /While you were away/.test(recap.text), true)
+    check('the recap names the pending decisions', /approval|question/.test(recap.text), true)
+    check('the recap offers review', recap.review, true)
+    await evaluate(`[...document.querySelectorAll('#away-recap button')].find((button) => button.textContent === 'Review').click()`)
+    await waitForExpression("document.getElementById('sheet-title').textContent === 'While you were away'", 5000)
+    const recapSheet = await evaluate(`[...document.querySelectorAll('.sheet-body .row-title')].map((node) => node.textContent)`)
+    check('the recap sheet lists activity needed', recapSheet.includes('Activity needed'), true)
+    await evaluate("document.getElementById('sheet').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))")
+    await waitForExpression("document.getElementById('sheet').hidden", 5000)
+  } else {
+    check('the browser allows a visibility override for the away test', false, true)
+  }
+
   if (failures.length) {
     console.log(`FAIL composer UI (${failures.length} of ${checks}):\n- ${failures.join('\n- ')}`)
   } else {

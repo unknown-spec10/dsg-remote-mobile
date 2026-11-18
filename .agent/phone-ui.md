@@ -103,6 +103,8 @@ rename, queue item/edit, diff, commands, command-input, plus dialogs (question/a
 - Question cards mirror the desktop composer's flow (see below), not a stacked form.
 - Cross-session pending interactions appear in a notice bar with an **Open** action and in the
   sessions inbox; a card only renders in its owning session.
+- Returning after 15+ seconds away with activity shows a **While you were away** bar (approvals,
+  questions, finished turns, errors) with a Review sheet that jumps to the needs-you inbox.
 - The header context ring is tappable: it opens a context sheet with used/window, basis, remaining
   tokens, **Compact now** (when the command exists), **Fork from here** and **Copy usage report**.
   Crossing 85% warns once per session; the composer footer no longer carries a meter.

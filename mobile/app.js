@@ -3,8 +3,8 @@ import {
   HISTORY_MAX_LIMIT,
   MAX_ATTACHMENTS,
   MAX_UPLOAD_BYTES
-} from './protocol.js?v=31';
-import { HISTORY_PAGE, MAX_TOOL_OUTPUT } from './lib/constants.js?v=31';
+} from './protocol.js?v=32';
+import { HISTORY_PAGE, MAX_TOOL_OUTPUT } from './lib/constants.js?v=32';
 import {
   fmtClock,
   fmtMsgTime,
@@ -14,10 +14,11 @@ import {
   formatElapsed,
   isoTime,
   timeAgo
-} from './lib/format.js?v=31';
-import { debugError, describeServerError, setDebugLogging } from './lib/errors.js?v=31';
-import { DECISION_GRACE_MS, decisionLockRequired } from './lib/lock.js?v=31';
-import { normalizeHistoryItem } from './model/history.js?v=31';
+} from './lib/format.js?v=32';
+import { awayHeadline, summarizeAway } from './lib/away.js?v=32';
+import { debugError, describeServerError, setDebugLogging } from './lib/errors.js?v=32';
+import { DECISION_GRACE_MS, decisionLockRequired } from './lib/lock.js?v=32';
+import { normalizeHistoryItem } from './model/history.js?v=32';
 import {
   answerForQuestion,
   answerSummary,
@@ -44,7 +45,7 @@ import {
   questionIndex,
   questionKey,
   recommendedOptions
-} from './model/question.js?v=31';
+} from './model/question.js?v=32';
 /* ==========================================================================
    DSH Remote — mobile SPA
    Vanilla JS, zero dependencies, no build step.
@@ -2449,6 +2450,7 @@ import {
       ts: Date.now()
     };
     S.approvals.set(item.requestId, item);
+    markAway('approvals');
     item.otherSession = !!(S.activeSessionId && frame.sessionId && frame.sessionId !== S.activeSessionId);
     item.sessionLabel = sessionLabelFor(frame.sessionId);
     stopVoice({ quiet: true, commit: true });
@@ -2832,6 +2834,114 @@ import {
     });
   }
 
+  function startAway() {
+    S.awaySince = Date.now();
+    S.awayEvents = { approvals: 0, questions: 0, finished: 0, errors: 0 };
+    var existing = document.getElementById('away-recap');
+    if (existing) existing.remove();
+  }
+
+  function markAway(kind) {
+    if (!S.awaySince || !S.awayEvents) return;
+    if (Object.prototype.hasOwnProperty.call(S.awayEvents, kind)) {
+      S.awayEvents[kind] += 1;
+    }
+  }
+
+  function finishAway() {
+    if (!S.awaySince) return;
+    var duration = Date.now() - S.awaySince;
+    var events = S.awayEvents || {};
+    S.awaySince = 0;
+    S.awayEvents = null;
+    var summary = summarizeAway(events, duration);
+    if (!summary) return;
+    S.awayRecap = summary;
+    renderAwayRecap();
+  }
+
+  function renderAwayRecap() {
+    var existing = document.getElementById('away-recap');
+    if (existing) existing.remove();
+    if (!S.awayRecap) return;
+    var bar = el('div', {
+      class: 'away-recap',
+      attrs: { id: 'away-recap', role: 'status' }
+    });
+    bar.appendChild(
+      el('span', {
+        class: 'away-recap-text',
+        text:
+          'While you were away (' +
+          formatElapsed(S.awayRecap.durationMs) +
+          '): ' +
+          awayHeadline(S.awayRecap)
+      })
+    );
+    var review = el('button', {
+      class: 'btn btn-ghost',
+      attrs: { type: 'button' },
+      text: 'Review'
+    });
+    review.addEventListener('click', function () {
+      openSheet('recap');
+    });
+    var dismiss = el('button', {
+      class: 'away-recap-dismiss',
+      attrs: { type: 'button', 'aria-label': 'Dismiss away summary' },
+      text: '×'
+    });
+    dismiss.addEventListener('click', function () {
+      S.awayRecap = null;
+      renderAwayRecap();
+    });
+    bar.append(review, dismiss);
+    var view = document.getElementById('view-chat');
+    var scroll = document.getElementById('chat-scroll');
+    if (view && scroll) view.insertBefore(bar, scroll);
+  }
+
+  function buildAwaySheet() {
+    var summary = S.awayRecap;
+    setSheetHead(
+      'While you were away',
+      summary ? formatElapsed(summary.durationMs) : null
+    );
+    var body = refs.sheetBody;
+    if (!summary) {
+      body.appendChild(
+        el('p', { class: 'sheet-note', text: 'Nothing needed your attention.' })
+      );
+      setSheetFoot(null);
+      return;
+    }
+    [
+      ['Activity needed', summary.approvals + summary.questions, 'alert'],
+      ['Turns finished', summary.finished, 'check'],
+      ['Errors', summary.errors, 'x']
+    ].forEach(function (entry) {
+      body.appendChild(
+        row({
+          icon: entry[2],
+          title: entry[0],
+          trailing: el('span', { class: 'row-meta', text: String(entry[1]) })
+        })
+      );
+    });
+    body.appendChild(el('p', { class: 'sheet-note', text: awayHeadline(summary) }));
+    var inbox = el('button', {
+      class: 'btn btn-primary btn-block',
+      attrs: { type: 'button' },
+      text: 'Open needs-you inbox'
+    });
+    inbox.addEventListener('click', function () {
+      S.sessionFilter = 'needs';
+      openSheet('sessions');
+    });
+    body.appendChild(inbox);
+    setSheetFoot(null);
+  }
+
   function renderSessionNotice() {
     syncNeedsYou();
     var existing = document.getElementById('session-notice');
@@ -3082,6 +3192,7 @@ import {
 
     item = createQuestionItem(frame, questions);
     registerQuestion(item);
+    markAway('questions');
     item.otherSession = otherSession;
     item.sessionLabel = sessionLabelFor(frame.sessionId);
     if (item.otherSession) {
@@ -3292,13 +3403,16 @@ import {
     if (frame.sessionId && frame.sessionId !== S.activeSessionId) {
       for (var i = 0; i < S.sessions.length; i++) {
         if (S.sessions[i].id === frame.sessionId && typeof frame.running === 'boolean') {
+          if (S.sessions[i].running && !frame.running) markAway('finished');
           S.sessions[i].running = frame.running;
         }
       }
       return;
     }
     if (!S.session) return;
+    var wasRunning = !!S.session.running;
     setRunning(!!frame.running);
+    if (wasRunning && !frame.running) markAway('finished');
     for (var j = 0; j < S.sessions.length; j++) {
       if (S.sessions[j].id === frame.sessionId) {
         S.sessions[j].running = !!frame.running;
@@ -3381,6 +3495,7 @@ import {
   }
 
   function onServerError(frame) {
+    markAway('errors');
     var described = describeServerError(frame);
     var message = described.message;
     debugError('server-error', frame);
@@ -7333,6 +7448,9 @@ import {
       case 'context':
         buildContextSheet();
         break;
+      case 'recap':
+        buildAwaySheet();
+        break;
       case 'model':
         buildModelSheet();
         break;
@@ -9141,12 +9259,16 @@ import {
     document.addEventListener('visibilitychange', function () {
       if (S.phase === 'app') sendVisibility(!document.hidden);
       if (document.hidden) {
-        if (S.phase === 'app') S.hiddenAt = Date.now();
+        if (S.phase === 'app') {
+          S.hiddenAt = Date.now();
+          startAway();
+        }
         /* No microphone stays hot in the background. */
         stopVoice({ quiet: true, commit: true });
         if (appLock.enabled) appLock.hiddenAt = Date.now();
         return;
       }
+      finishAway();
       setAttention(false);
       syncAppLockOnResume();
       if (S.phase === 'app') {
