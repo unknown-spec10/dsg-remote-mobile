@@ -3,8 +3,8 @@ import {
   HISTORY_MAX_LIMIT,
   MAX_ATTACHMENTS,
   MAX_UPLOAD_BYTES
-} from './protocol.js?v=30';
-import { HISTORY_PAGE, MAX_TOOL_OUTPUT } from './lib/constants.js?v=30';
+} from './protocol.js?v=31';
+import { HISTORY_PAGE, MAX_TOOL_OUTPUT } from './lib/constants.js?v=31';
 import {
   fmtClock,
   fmtMsgTime,
@@ -14,10 +14,10 @@ import {
   formatElapsed,
   isoTime,
   timeAgo
-} from './lib/format.js?v=30';
-import { debugError, describeServerError, setDebugLogging } from './lib/errors.js?v=30';
-import { DECISION_GRACE_MS, decisionLockRequired } from './lib/lock.js?v=30';
-import { normalizeHistoryItem } from './model/history.js?v=30';
+} from './lib/format.js?v=31';
+import { debugError, describeServerError, setDebugLogging } from './lib/errors.js?v=31';
+import { DECISION_GRACE_MS, decisionLockRequired } from './lib/lock.js?v=31';
+import { normalizeHistoryItem } from './model/history.js?v=31';
 import {
   answerForQuestion,
   answerSummary,
@@ -44,7 +44,7 @@ import {
   questionIndex,
   questionKey,
   recommendedOptions
-} from './model/question.js?v=30';
+} from './model/question.js?v=31';
 /* ==========================================================================
    DSH Remote — mobile SPA
    Vanilla JS, zero dependencies, no build step.
@@ -5091,6 +5091,31 @@ import {
     renderSessionNotice();
   }
 
+  function approvalRisk(item) {
+    var raw =
+      String(item.argsPreview || '') +
+      ' ' +
+      String(item.reason || '') +
+      ' ' +
+      String(item.displayReason || '') +
+      ' ' +
+      String(item.toolName || '');
+    var text = raw.toLowerCase();
+    if (/rm\s+-rf|remove-item[^\n]*-recurse|drop\s+table|truncate\s+table|format\s+[a-z]:|shutdown|reboot/.test(text)) {
+      return { level: 'danger', label: 'Destructive' };
+    }
+    if (/\bdeploy|publish|push\s+--force|force-push|\bmigrate|\bchmod|curl[^\n]*\|\s*(?:sh|bash)/.test(text)) {
+      return { level: 'warn', label: 'High impact' };
+    }
+    if (/\b(?:write|edit|apply_patch|mkdir|rmdir|\bmv\b|\bcp\b|move|copy)\b/.test(text)) {
+      return { level: 'note', label: 'Writes files' };
+    }
+    if (/\b(?:curl|wget|invoke-webrequest|https?:)\b/.test(text)) {
+      return { level: 'note', label: 'Network' };
+    }
+    return { level: 'info', label: 'Runs ' + (item.toolName || 'tool') };
+  }
+
   function renderApproval(item) {
     var wrap = el('div', {
       class: 'approval' + (item.resolved ? ' is-resolved' : '')
@@ -5111,6 +5136,13 @@ import {
         )
       )
     );
+    var risk = approvalRisk(item);
+    var riskChip = el('span', {
+      class: 'risk-chip is-' + risk.level,
+      text: risk.label,
+      attrs: { title: 'Derived from the requested command' }
+    });
+    wrap.querySelector('.approval-titles').appendChild(riskChip);
 
     var reasonText = item.displayReason || item.reason;
     if (reasonText) {

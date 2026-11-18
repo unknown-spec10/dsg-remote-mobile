@@ -3281,6 +3281,43 @@
   position: relative;
 }
 
+/* Risk chips on approval cards. */
+.risk-chip {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  margin-top: 5px;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  background: var(--surface-2);
+}
+
+.risk-chip.is-danger {
+  border-color: var(--danger-line);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.risk-chip.is-warn {
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.risk-chip.is-note {
+  color: var(--text-2);
+}
+
+.risk-chip.is-info {
+  color: var(--text-4);
+}
+
 /* Context sheet: a big reading plus a bar and actions. */
 .context-hero {
   display: grid;

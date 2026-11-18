@@ -145,6 +145,7 @@ try {
   await waitForExpression("document.getElementById('composer-input') && document.getElementById('pairing').hidden")
   await sleep(600)
 
+  let riskChecked = false
   const dismissApproval = async () => {
     let seen = false
     for (let i = 0; i < 25; i += 1) {
@@ -152,6 +153,11 @@ try {
       await sleep(200)
     }
     if (!seen) return
+    if (!riskChecked) {
+      riskChecked = true
+      const risk = await evaluate("document.querySelector('.approval .risk-chip')?.textContent || ''")
+      check('approval shows a risk label', /Destructive|High impact|Writes files|Network|Runs/.test(risk), true)
+    }
     await evaluate(`(() => {
       const card = document.querySelector('.approval:not(.is-resolved)');
       const reject = [...card.querySelectorAll('.approval-actions .btn')].find((n) => n.textContent === 'Reject');
