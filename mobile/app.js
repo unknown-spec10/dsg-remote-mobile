@@ -3,8 +3,8 @@ import {
   HISTORY_MAX_LIMIT,
   MAX_ATTACHMENTS,
   MAX_UPLOAD_BYTES
-} from './protocol.js?v=27';
-import { HISTORY_PAGE, MAX_TOOL_OUTPUT } from './lib/constants.js?v=27';
+} from './protocol.js?v=28';
+import { HISTORY_PAGE, MAX_TOOL_OUTPUT } from './lib/constants.js?v=28';
 import {
   fmtClock,
   fmtMsgTime,
@@ -14,9 +14,9 @@ import {
   formatElapsed,
   isoTime,
   timeAgo
-} from './lib/format.js?v=27';
-import { debugError, describeServerError, setDebugLogging } from './lib/errors.js?v=27';
-import { normalizeHistoryItem } from './model/history.js?v=27';
+} from './lib/format.js?v=28';
+import { debugError, describeServerError, setDebugLogging } from './lib/errors.js?v=28';
+import { normalizeHistoryItem } from './model/history.js?v=28';
 import {
   answerForQuestion,
   answerSummary,
@@ -43,7 +43,7 @@ import {
   questionIndex,
   questionKey,
   recommendedOptions
-} from './model/question.js?v=27';
+} from './model/question.js?v=28';
 /* ==========================================================================
    DSH Remote — mobile SPA
    Vanilla JS, zero dependencies, no build step.
@@ -564,10 +564,9 @@ import {
       'btn-send',
       'composer-note',
       'composer-model',
-      'context-meter',
-      'context-label',
-      'context-fill',
-      'context-est',
+      'menu-ring',
+      'menu-ring-fill',
+      'menu-context-label',
       'changes-panel',
       'app-lock',
       'app-lock-unlock',
@@ -2117,13 +2116,9 @@ import {
     item._reasonTimer = 0;
     endReasoningClock(item);
     refreshReasoningHeader(item);
-    if (item.reasonItem && item.reasoning && !item.text && !item.reasonUserToggled) {
-      /* Nothing followed the reasoning, so leave it open to read. */
-      item.reasonItem.open = true;
-    }
+    updateAssistantStepState(item);
     if (item.node) item.node.classList.remove('is-streaming');
     if (item.mdEl) item.mdEl.replaceChildren(renderMarkdown(item.text || ''));
-    if (item.reasonItem) item.reasonItem.hidden = !item.reasoning;
     if (item.reasonBody && item.reasoning) {
       item.reasonBody.replaceChildren(renderMarkdown(item.reasoning));
     }
@@ -2155,6 +2150,44 @@ import {
     }
     item.reasonTitleEl.classList.toggle('is-shimmer', active);
     if (item.reasonItem) item.reasonItem.classList.toggle('is-active', active);
+  }
+
+  function hasAssistantSteps(item) {
+    return !!(item && item.stepsEl && item.stepsEl.childElementCount > 0);
+  }
+
+  /**
+   * The tools a turn runs live inside the assistant's thinking block, like the
+   * desktop timeline. Show it when either reasoning or a step exists; a manual
+   * collapse is respected.
+   */
+  function updateAssistantStepState(item) {
+    if (!item || !item.reasonItem) return;
+    var steps = hasAssistantSteps(item);
+    var show = !!(item.reasoning || steps);
+    item.reasonItem.hidden = !show;
+    if (!show) return;
+    if (!item.reasoning) {
+      if (item.reasonTitleEl) item.reasonTitleEl.textContent = 'Steps';
+      if (item.reasonTitleEl) item.reasonTitleEl.classList.remove('is-shimmer');
+      item.reasonItem.classList.remove('is-active');
+    } else {
+      refreshReasoningHeader(item);
+    }
+    if (!item.reasonUserToggled) item.reasonItem.open = true;
+  }
+
+  /** The assistant message the next tool call belongs to, if any. */
+  function assistantStepsHost() {
+    for (var i = S.messages.length - 1; i >= 0; i -= 1) {
+      var item = S.messages[i];
+      if (!item) continue;
+      if (item.kind === 'user' || item.kind === 'question' || item.kind === 'approval') {
+        return null;
+      }
+      if (item.kind === 'assistant' && item.stepsEl && !item.readOnly) return item;
+    }
+    return null;
   }
 
   function endReasoningClock(item) {
@@ -2214,11 +2247,10 @@ import {
   function paintLive() {
     var item = S.live;
     if (!item || !item.node) return;
-    /* The answer has started: stop the thinking clock and fold the reasoning
-       away unless the reader opened it themselves. */
+    /* The answer has started: stop the thinking clock but leave the block
+       open. Collapsing is the reader's choice, never automatic. */
     if (item.text && item.reasoning && !item.reasoningEndedAt) {
       endReasoningClock(item);
-      if (!item.reasonUserToggled && item.reasonItem) item.reasonItem.open = false;
     }
     if (item.reasonItem) {
       if (item.reasoning) {
@@ -2233,11 +2265,9 @@ import {
           '_reasonTimer',
           false
         );
-        if (!item.text && !item.reasoningEndedAt && !item.reasonUserToggled) {
-          item.reasonItem.open = true;
-        }
+        if (!item.reasonUserToggled) item.reasonItem.open = true;
       } else {
-        item.reasonItem.hidden = true;
+        updateAssistantStepState(item);
       }
     }
     paintLiveMarkdown(
@@ -2262,11 +2292,8 @@ import {
     }
     if (frame.sessionId !== S.activeSessionId) return;
     S.typing = false;
-    /* A tool call ends the thinking phase even when no answer text preceded it. */
-    if (S.live) {
-      endReasoningClock(S.live);
-      if (!S.live.reasonUserToggled && S.live.reasonItem) S.live.reasonItem.open = false;
-    }
+    /* A tool call ends the thinking phase but stays inside the same block. */
+    if (S.live) endReasoningClock(S.live);
     var callId = frame.callId || 'call-' + Date.now();
     var item = {
       kind: 'tool',
@@ -3606,12 +3633,31 @@ import {
       more.addEventListener('click', loadEarlierHistory);
       container.appendChild(more);
     }
+    var lastAssistant = null;
     for (var i = 0; i < S.messages.length; i++) {
-      var node = renderItem(S.messages[i]);
+      var message = S.messages[i];
+      /* Rebuild the same grouping the live path uses: tool rows belong to the
+         assistant message before them, inside its thinking block. */
+      if (message.kind === 'tool' && lastAssistant && lastAssistant.stepsEl) {
+        var toolNode = renderTool(message);
+        toolNode.__rmItem = message;
+        lastAssistant.stepsEl.appendChild(toolNode);
+        updateAssistantStepState(lastAssistant);
+        continue;
+      }
+      var node = renderItem(message);
       /* Long-press/context-menu actions resolve the item from the DOM node, so
          rows rebuilt from history need the same link appendMessage sets. */
-      node.__rmItem = S.messages[i];
+      node.__rmItem = message;
       container.appendChild(node);
+      if (message.kind === 'assistant') lastAssistant = message;
+      else if (
+        message.kind === 'user' ||
+        message.kind === 'question' ||
+        message.kind === 'approval'
+      ) {
+        lastAssistant = null;
+      }
     }
     renderTypingNode();
     updateJump();
@@ -3637,6 +3683,21 @@ import {
     if (empty) empty.remove();
     var typing = refs.messages.querySelector('.typing');
     if (typing) typing.remove();
+    /* Tools are timeline steps of the assistant turn, not separate messages. */
+    if (item.kind === 'tool') {
+      var host = assistantStepsHost();
+      if (host) {
+        item.nestedUnder = host;
+        var toolNode = renderTool(item);
+        toolNode.__rmItem = item;
+        host.stepsEl.appendChild(toolNode);
+        updateAssistantStepState(host);
+        renderTypingNode();
+        if (S.pinned) scrollToBottom(false);
+        else markUnreadBelow();
+        return;
+      }
+    }
     var node = renderItem(item);
     node.__rmItem = item;
     refs.messages.appendChild(node);
@@ -3887,7 +3948,12 @@ import {
       reasonBody.appendChild(renderMarkdown(item.reasoning));
       if (reasoningIsActive) details.open = true;
     }
-    details.appendChild(reasonBody);
+    /* Tool calls for this turn are appended here, under the thinking text.
+       They sit beside .reasoning-body because streaming replaces that body. */
+    var stepsEl = el('div', { class: 'turn-steps' });
+    var detailsBody = el('div', { class: 'reasoning-content' });
+    detailsBody.append(reasonBody, stepsEl);
+    details.appendChild(detailsBody);
     summary.addEventListener('click', function () {
       item.reasonUserToggled = true;
     });
@@ -3937,6 +4003,7 @@ import {
     item.reasonItem = details;
     item.reasonBody = reasonBody;
     item.reasonTitleEl = reasonTitle;
+    item.stepsEl = stepsEl;
     return wrap;
   }
 
@@ -10233,9 +10300,10 @@ async function enablePushNotifications() {
   }
 
   function renderContextMeter() {
-    var meter = refs.contextMeter;
-    if (!meter) return;
+    var ring = refs.menuRing;
+    if (!ring) return;
     var ctx = S.context;
+    var button = refs.btnMenu || document.getElementById('btn-menu');
     if (
       !ctx ||
       !S.activeSessionId ||
@@ -10243,39 +10311,44 @@ async function enablePushNotifications() {
       !(ctx.contextWindow > 0) ||
       ctx.basis === 'unknown'
     ) {
-      meter.hidden = true;
+      ring.classList.remove('is-visible', 'is-high', 'is-estimated');
+      ring.setAttribute('aria-hidden', 'true');
+      if (refs.menuRingFill) refs.menuRingFill.style.strokeDashoffset = '1';
+      if (refs.menuContextLabel) refs.menuContextLabel.textContent = '';
+      if (button) {
+        button.removeAttribute('aria-describedby');
+        button.removeAttribute('title');
+      }
       return;
     }
-    meter.hidden = false;
     var used = formatTokenCount(ctx.usedTokens);
     var windowSize = formatTokenCount(ctx.contextWindow);
     var estimated = ctx.basis === 'estimated';
-    var pct = Math.max(
-      0,
-      Math.min(100, Math.round((ctx.usedTokens / ctx.contextWindow) * 100))
-    );
-    /* Visible label stays tiny for the meta row; screen readers get the full
-       sentence from the group's aria-label instead of the fragments. */
-    if (refs.contextLabel) refs.contextLabel.textContent = used + ' / ' + windowSize;
-    if (refs.contextEst) refs.contextEst.hidden = !estimated;
-    if (refs.contextFill) refs.contextFill.style.width = pct + '%';
-    meter.classList.toggle('is-high', pct >= 85);
-    meter.setAttribute(
-      'aria-label',
+    var ratio = Math.max(0, Math.min(1, ctx.usedTokens / ctx.contextWindow));
+    var pct = Math.round(ratio * 100);
+    var sentence =
       'Context: ' +
-        used +
-        ' of ' +
-        windowSize +
-        ' tokens used (' +
-        pct +
-        '%' +
-        (estimated ? ', estimated' : '') +
-        ')'
-    );
-    meter.setAttribute(
-      'title',
-      'Context ' + used + ' / ' + windowSize + (estimated ? ' est.' : '') + ' · ' + pct + '%'
-    );
+      used +
+      ' of ' +
+      windowSize +
+      ' tokens used (' +
+      pct +
+      '%' +
+      (estimated ? ', estimated' : '') +
+      ')';
+    ring.classList.add('is-visible');
+    ring.classList.toggle('is-high', pct >= 85);
+    ring.classList.toggle('is-estimated', estimated);
+    ring.setAttribute('aria-hidden', 'true');
+    if (refs.menuRingFill) refs.menuRingFill.style.strokeDashoffset = String(1 - ratio);
+    if (refs.menuContextLabel) refs.menuContextLabel.textContent = sentence;
+    if (button) {
+      button.setAttribute('aria-describedby', 'menu-context-label');
+      button.setAttribute(
+        'title',
+        'Context ' + used + ' / ' + windowSize + (estimated ? ' est.' : '') + ' · ' + pct + '%'
+      );
+    }
   }
 
   function requestContext() {

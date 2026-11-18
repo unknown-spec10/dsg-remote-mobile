@@ -154,6 +154,24 @@ try {
   await waitForExpression("document.getElementById('composer-input') && document.getElementById('pairing').hidden")
   await sleep(600)
 
+  // --- Context usage is a ring around the header menu button ----------------
+  const contextUi = await evaluate(`(() => {
+    const ring = document.getElementById('menu-ring');
+    const button = document.getElementById('btn-menu');
+    return {
+      ringVisible: !!ring && ring.classList.contains('is-visible'),
+      hasMeter: !!document.getElementById('context-meter'),
+      describedBy: button ? button.getAttribute('aria-describedby') : null,
+      title: button ? button.getAttribute('title') : '',
+      offset: document.getElementById('menu-ring-fill')?.style.strokeDashoffset ?? '',
+    };
+  })()`)
+  check('context ring is visible around the menu button', contextUi.ringVisible, true)
+  check('the old composer context meter is gone', contextUi.hasMeter, false)
+  check('the menu button describes context', contextUi.describedBy, 'menu-context-label')
+  check('the menu title carries the context reading', /^Context .+ \/ .+ · \d+%$/.test(contextUi.title), true)
+  check('the ring arc has a progress offset', Number(contextUi.offset) >= 0 && Number(contextUi.offset) <= 1, true)
+
   // --- Long history: older messages can be paged in without losing place ----
   const historyBefore = await evaluate(`(() => {
     const messages = [...document.querySelectorAll('.msg')];
@@ -337,19 +355,22 @@ try {
   check('thinking timeline renders reasoning text', thinking.body.length > 0, true)
   await shot('thinking-active.png')
 
-  await waitForExpression("!!document.querySelector('.reasoning:not(.is-active):not([hidden])')", 20000)
+  await waitForExpression(
+    "[...document.querySelectorAll('.reasoning-title')].some((node) => /^Thought for \\d+ seconds?$/.test(node.textContent))",
+    20000
+  )
   const thought = await evaluate(`(() => {
-    const list = document.querySelectorAll('.reasoning:not(.is-active):not([hidden])');
-    const details = list[list.length - 1];
+    const title = [...document.querySelectorAll('.reasoning-title')].find((node) => /^Thought for \\d+ seconds?$/.test(node.textContent));
+    const details = title ? title.closest('details') : null;
     return {
-      open: details.open,
-      title: details.querySelector('.reasoning-title')?.textContent,
-      shimmer: details.querySelector('.reasoning-title')?.classList.contains('is-shimmer'),
+      open: details ? details.open : null,
+      title: title ? title.textContent : null,
+      shimmer: title ? title.classList.contains('is-shimmer') : null,
     };
   })()`)
   check('thinking timeline reports its duration', /^Thought for \d+ seconds?$/.test(thought.title), true)
   check('thinking timeline stops shimmering', thought.shimmer, false)
-  check('thinking timeline folds once the answer starts', thought.open, false)
+  check('thinking timeline stays open once the answer starts', thought.open, true)
 
   // --- A running tool shows a live, shimmering elapsed timer ----------------
   await waitForExpression("!!document.querySelector('.tool-status.is-running')", 20000)
@@ -363,6 +384,18 @@ try {
   })()`)
   check('running tool shimmers', toolLive.shimmer, true)
   check('running tool shows an elapsed timer', /^\d+s$/.test(toolLive.elapsed), true)
+  const toolTree = await evaluate(`(() => {
+    const status = document.querySelector('.tool-status.is-running');
+    const card = status ? status.closest('.tool') : null;
+    return {
+      nested: !!card && !!card.closest('.turn-steps'),
+      inThinking: !!card && !!card.closest('.reasoning'),
+      topLevel: document.querySelectorAll('#messages > .tool').length,
+    };
+  })()`)
+  check('running command is nested in the thinking block', toolTree.nested, true)
+  check('running command lives inside the reasoning container', toolTree.inThinking, true)
+  check('running command is not a top-level card', toolTree.topLevel, 0)
   await shot('tool-running.png')
 
   const labels = []

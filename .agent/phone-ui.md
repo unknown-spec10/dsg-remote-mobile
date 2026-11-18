@@ -61,7 +61,7 @@ rename, queue item/edit, diff, commands, command-input, plus dialogs (question/a
 
 ## Chat, approvals, questions
 
-- Streaming assistant text/reasoning, collapsible tool cards and step activity.
+- Streaming assistant text/reasoning, tool cards nested inside the turn's thinking block, and step activity.
 - Composer drafts are per session (text only, memory only): switching sessions clears the box,
   switching back restores that session's text; a successful send deletes it. Attachments stay
   session-bound and are cleared on switch because uploads are tied to the active session.
@@ -81,10 +81,12 @@ rename, queue item/edit, diff, commands, command-input, plus dialogs (question/a
   block every frame, while the final answer always renders unthrottled. See
   `paintLiveMarkdown`/`markdown-throttle` in `mobile/app.js`.
 - The reasoning block is a live timeline step: a pulsing dot, a shimmering `Thinking · Ns` title
-  with a one-second clock, then `Thought for N seconds` and an automatic fold when the answer
-  starts (a manual open/close is remembered). Running tool cards shimmer their `Running` label and
-  show a one-second elapsed timer next to it; the finished card switches to the Host's duration.
-  The per-second tick only runs while the session is running.
+  with a one-second clock, then `Thought for N seconds`. It stays open by default; only a manual
+  collapse hides it. Tool calls for the turn are appended inside it (the card is a step of the
+  block, not a separate transcript row), and a tool-only assistant block titles itself "Steps".
+  Running tool cards shimmer their `Running` label and show a one-second elapsed timer; the
+  finished card switches to the Host's duration. The per-second tick only runs while the session
+  runs.
 - The transcript follows the bottom while pinned: a `ResizeObserver` on the content and the
   scroller re-sticks after image/tool-card growth or a keyboard resize, and only an upward user
   scroll releases the follow state.
@@ -181,4 +183,4 @@ Never publish screenshots of a live Host (they would contain real session titles
 - `dev/ui-check.mjs`: live headless-Chrome assertions for grouping/archived/commands and zero
   console errors.
 - `dev/layout-probe.mjs`: no horizontal overflow at 320/360/390/412; header title and footer
-  context meter centred (`titleCenterOffset`/`meterCenterOffset` ≈ 0).
+  header context ring centred around the menu button (`titleCenterOffset` ≈ 0).

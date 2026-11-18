@@ -151,6 +151,14 @@
   }
 }
 
+/* The context ring is decorative; never animate it for reduced-motion users. */
+@media (prefers-reduced-motion: reduce) {
+  .menu-ring,
+  .menu-ring-fill {
+    transition: none;
+  }
+}
+
 /* ---------- Reduced motion ----------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
   *,
