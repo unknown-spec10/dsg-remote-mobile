@@ -1,7 +1,7 @@
 # DSH Remote — mobile web client
 
 Self-contained mobile SPA for the `dsh-remote-mobile` plugin. It is served **only** by
-the plugin's standalone server (port 3456 by default) at `/`, `/app.js` and `/styles.css`.
+the plugin's standalone server (port 3456 by default) at `/`, `/app.js` and the `/styles/*.css` modules.
 Open it on a phone on the same local network, pair once, and control a DeepSeek Harness
 session from the browser.
 
@@ -11,11 +11,14 @@ icons.
 
 | File | Purpose | Shipped |
 | --- | --- | --- |
-| `index.html` | App shell, inline SVG icon sprite, pairing + chat markup. References `/app.js?v=20` and `/styles.css?v=20`. | yes |
-| `styles.css` | Design tokens and all component styles (light/dark, safe-area aware, reduced-motion aware). | yes |
-| `app.js` | Transport, state, screens, safe markdown renderer, syntax highlighter, PWA/voice/notifications/share features. | yes |
+| `index.html` | App shell, inline SVG icon sprite, pairing + chat markup. References `/app.js?v=27`, `/styles/tokens.css`, `/styles/base.css`, `/styles/components.css` and `/styles/overrides.css` (same `v`). | yes |
+| `styles/*.css` | Four cascade-ordered stylesheets: tokens, base, components, overrides (light/dark, safe-area and reduced-motion aware). | yes |
+| `app.js` | ES module composition root: transport, state, screens, safe markdown renderer, syntax highlighter, PWA/voice/notifications/share features. Imports `lib/*` and `model/*`. | yes |
+| `lib/constants.js`, `lib/errors.js`, `lib/format.js` | Pure SPA helpers: tuning constants, error taxonomy/debug hook, formatting. | yes |
+| `model/question.js`, `model/history.js` | Pure wire models: question drafts/answer encoding, durable history rows. | yes |
+| `../protocol.js` | Shared wire limits and frame catalog (served as `/protocol.js`; also imported by the Host and the mock). | yes |
 | `manifest.webmanifest` | Installable PWA metadata, maskable icons and the Android Web Share Target. | yes |
-| `sw.js` | Versioned (`v20`) shell service worker: navigation fallback, prefetched shell, stale-while-revalidate static assets; never caches `/api/*`, `/ws`, `/remote-mobile/*` or `/share-target`. | yes |
+| `sw.js` | Versioned (`v27`) shell service worker: navigation fallback, prefetched shell, stale-while-revalidate static assets; never caches `/api/*`, `/ws`, `/remote-mobile/*` or `/share-target`. | yes |
 | `favicon.svg` | Small tab icon (same dark tile + signal mark as the app logo). | yes |
 | `icons/icon-192.png`, `icons/icon-512.png` | `any`-purpose app icons. | yes |
 | `icons/icon-maskable-512.png` | Maskable icon (glyph inside the 80% safe circle). | yes |
@@ -24,7 +27,7 @@ icons.
 | `README.md` | This file (implementation notes; not served by the plugin). | yes |
 
 > Packaging note: the host `package.json` `files` list names every shipped mobile asset
-> (`index.html`, `app.js`, `styles.css`, `manifest.webmanifest`, `sw.js`, `favicon.svg`,
+> (`index.html`, `app.js`, `styles/*.css`, `lib/*.js`, `model/*.js`, `protocol.js`, `manifest.webmanifest`, `sw.js`, `favicon.svg`,
 > `icons/*.png`, `mock-server.js` and this README); keep it in step when adding assets.
 
 ---

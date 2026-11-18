@@ -1,8 +1,8 @@
 # Internal verification log
 
 **Status: maintainer notes, not part of the public contract.** This file preserves the
-manual verification evidence gathered while building v1 on the installed
-**DeepSeek Harness 0.2.2-rc.1 Desktop profile**. Re-run the deterministic checks in
+manual verification evidence gathered while building the plugin on the installed
+**DeepSeek Harness 0.2.2-rc.3 Desktop profile**. Re-run the deterministic checks in
 [README.md](../README.md) before a release and refresh this log; live probes are manual and
 mutate the Host, so they are not CI checks.
 
@@ -51,8 +51,10 @@ mutate the Host, so they are not CI checks.
   context, read-only device) verified with a protocol-level mock run (all frames and
   rejections) plus static integration checks; batch B PWA/voice/notification paths are
   covered by the static/PWA checks and the HTTP surfaces listed above.
-- Static assets are versioned `?v=20` and served `no-store`, with the service worker cache
-  bumped in step so an installed phone cannot pin an older bundle.
+- Static assets are versioned `?v=27` and served `no-store`, with the service worker cache
+  bumped in step so an installed phone cannot pin an older bundle. Text assets are precompressed:
+  `app.js` is served as ~82 KB gzip (from 363 KB) with `vary: accept-encoding`; `release-check`
+  enforces raw/gzip size budgets and a 120 KB gzipped first-load shell.
 - Command palette over the live protocol (v20): `commands.list` for a live `standard` Agent
   returned `compact, feedback, goal, plan` with argument hints (`/goal`/`/plan` hints);
   `/compact` compacted 4 history items (~909 tokens), `/goal` reported "No goal is currently
@@ -85,6 +87,19 @@ mutate the Host, so they are not CI checks.
   30-second hidden relock → disable requires assertion) is executed headlessly, and the
   WebAuthn request parameters (`platform`, `userVerification: required`, ES256/RS256) are
   asserted by the static harness; real biometric prompts remain a device spot-check.
+- Question card parity (v26): `dev/question-ui-check.mjs` runs 52 headless assertions against the
+  bundled mock (pager, numbering, recommended badge/preselection, single-select custom encoding,
+  per-question skip, batch validation with `aria-invalid` and live-region announcement, dismissal,
+  plan-review intent, field growth). The mobile composer is covered by
+  `dev/composer-ui-check.mjs` with 50 assertions (upload retry, sticky follow, thinking timeline,
+  live tool timer, per-session drafts, branch fork, rejected-prompt retry, history paging,
+  paste/drop). Both drive Chrome without a Host.
+- Branch-from-message over the live Host: `dev/fork-live.mjs` creates a throwaway session, sends
+  one tiny prompt, forks at the user message's `seq`, verifies the fork history stops at that
+  boundary, archives both sessions and revokes its device.
+- History paging: `dev/composer-ui-check.mjs` with `RM_LONG_HISTORY=1` seeds 120 older events,
+  loads a larger tail, and asserts the reader's anchor position is preserved and the button hides
+  once history is exhausted.
 - Not verified automatically: the rendered desktop panel/dock appearance, real service
   worker install/offline behaviour, actual microphone input, live in-app notifications and
   Android share-sheet delivery (no browser control in the build session); the HTTP and wire

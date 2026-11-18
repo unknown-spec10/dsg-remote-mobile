@@ -205,12 +205,12 @@ async function main() {
     log('pin/unpin OK')
 
     client.send({ type: 'session.archive', sessionId: createdId })
-    const archived = await nextOfType(client, 'session.archived')
+    const archived = await nextOfType(client, 'session.archived', 20000)
     expect(archived.sessionId === createdId && archived.archived === true, 'archive did not take effect')
     const archivedList = await nextOfType(client, 'sessions')
     expect(archivedList.sessions.some((item) => item.id === createdId && item.archived === true), 'archived session should stay listed and be annotated')
     client.send({ type: 'session.unarchive', sessionId: createdId })
-    const unarchived = await nextOfType(client, 'session.archived')
+    const unarchived = await nextOfType(client, 'session.archived', 20000)
     expect(unarchived.archived === false, 'unarchive did not take effect')
     log('archive/unarchive OK')
 
@@ -229,7 +229,7 @@ async function main() {
     client.send({ type: 'stop', sessionId: createdId })
     // Leave no clutter behind: archive the throwaway session this check created.
     client.send({ type: 'session.archive', sessionId: createdId })
-    const cleaned = await nextOfType(client, 'session.archived')
+    const cleaned = await nextOfType(client, 'session.archived', 20000)
     expect(cleaned.archived === true, 'cleanup archive did not take effect')
     log('throwaway session archived for cleanup')
     log(`sessions.list OK (${listed.sessions.length} sessions)`)

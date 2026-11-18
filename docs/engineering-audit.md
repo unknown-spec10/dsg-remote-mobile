@@ -5,6 +5,16 @@ shipped file, seam-by-seam reading of the Host, bridge, server, client module an
 test-surface mapping (which frames/methods the checks touch), and a docs/release hygiene pass.
 This is a maintainer note, not a public contract.
 
+> **Post-audit status.** The follow-up work landed the Now list and most of the Next list:
+> compressed static assets + size budgets, sheet focus trap/inert, refreshed docs, a `node:test`
+> unit suite (pairing/auth + HTTP upload), shared `protocol.js` with a server/mock/PROTOCOL parity
+> check, SPA ES modules (`lib/*`, `model/*`), an error taxonomy with `?debug=1`, the 30 frame
+> handlers moved into `server/frames/*`, the stylesheet split into four cascade-ordered files, and
+> `npm run check` / `test:unit` / `check:ui`. CI was intentionally skipped. Still deferred:
+> splitting `bridge.js` by domain (highest risk, no user-visible gain yet), splitting `client.js`
+> (the DSH module loader expects one factory), `checkJs`/JSDoc expansion, markdown extraction from
+> `app.js`, and `<dialog>` migration (the sheets now trap focus and mark the page inert instead).
+
 ## Scorecard
 
 | Area | Grade | Basis |

@@ -9,8 +9,10 @@
    It implements, with Node built-ins only (no npm dependencies):
 
      GET  /                 the SPA shell
-     GET  /app.js           the SPA bundle
-     GET  /styles.css       the stylesheet
+     GET  /app.js           the SPA module root
+     GET  /protocol.js      shared wire constants/catalog
+     GET  /lib/*, /model/*  SPA helper modules
+     GET  /styles/*.css     cascade-ordered stylesheets
      GET  /api/state        { paired, device, version }
      POST /api/pair         { pin } or { token } -> Set-Cookie: rm_session
      POST /api/rotate-pin   rotates the demo PIN
@@ -30,6 +32,11 @@ import { createHash, createECDH, randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { dirname, extname, join } from 'node:path';
 import { networkInterfaces } from 'node:os';
+import {
+  HISTORY_DEFAULT_LIMIT,
+  HISTORY_MAX_LIMIT,
+  MAX_UPLOAD_BYTES as DEFAULT_MAX_UPLOAD_BYTES
+} from '../protocol.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || process.argv[2] || 3456);
@@ -38,7 +45,7 @@ const VERSION = '0.0.6';
 const PAIRING_TOKEN = randomBytes(24).toString('base64url');
 const RATE_WINDOW_MS = Number(process.env.RM_RATE_WINDOW_MS || 5 * 60 * 1000);
 const RATE_MAX = Number(process.env.RM_RATE_MAX || 5);
-const MAX_UPLOAD_BYTES = Number(process.env.RM_MAX_UPLOAD_BYTES || 32 * 1024 * 1024);
+const MAX_UPLOAD_BYTES = Number(process.env.RM_MAX_UPLOAD_BYTES || DEFAULT_MAX_UPLOAD_BYTES);
 const UPLOAD_DELAY_MS = Number(process.env.RM_UPLOAD_DELAY_MS || 0);
 const UPLOAD_FAIL_FIRST = process.env.RM_UPLOAD_FAIL_FIRST === '1';
 let uploadFailedOnce = false;
@@ -64,7 +71,16 @@ const STATIC_FILES = {
   '/': 'index.html',
   '/index.html': 'index.html',
   '/app.js': 'app.js',
-  '/styles.css': 'styles.css',
+  '/protocol.js': '../protocol.js',
+  '/lib/constants.js': 'lib/constants.js',
+  '/lib/errors.js': 'lib/errors.js',
+  '/lib/format.js': 'lib/format.js',
+  '/model/question.js': 'model/question.js',
+  '/model/history.js': 'model/history.js',
+  '/styles/tokens.css': 'styles/tokens.css',
+  '/styles/base.css': 'styles/base.css',
+  '/styles/components.css': 'styles/components.css',
+  '/styles/overrides.css': 'styles/overrides.css',
   '/manifest.webmanifest': 'manifest.webmanifest',
   '/sw.js': 'sw.js',
   '/favicon.svg': 'favicon.svg',
@@ -1541,7 +1557,7 @@ function handleClientFrame(conn, frame) {
         conn.sendText(JSON.stringify(errorFrame('not-found', 'Unknown session.')));
         return;
       }
-      const limit = clampLimit(frame.limit, 500);
+      const limit = clampLimit(frame.limit, HISTORY_MAX_LIMIT);
       const all = historyOf(session.id);
       conn.sendText(
         JSON.stringify({
@@ -2270,7 +2286,7 @@ function handleClientFrame(conn, frame) {
 
 function clampLimit(value, max) {
   const n = Number(value);
-  if (!isFinite(n) || n <= 0) return 50;
+  if (!isFinite(n) || n <= 0) return HISTORY_DEFAULT_LIMIT;
   return Math.min(Math.floor(n), max);
 }
 

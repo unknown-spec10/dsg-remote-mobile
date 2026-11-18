@@ -31,12 +31,25 @@ one `.bak` generation of its pairing state.
 ## Transport (`server.js`)
 
 - HTTP: SPA shell/assets, pairing/cookie auth, uploads/preview, desktop loopback endpoints,
-  push endpoints (`/api/push/*`, including `/api/push/report` diagnostics).
+  push endpoints (`/api/push/*`, including `/api/push/report` diagnostics). Text assets are
+  precompressed once at listener start and served gzip with `vary: accept-encoding`, still
+  `no-store`.
 - WebSocket `/ws`: JSON frames, cookie required, origin checked against `Host`. Full frame catalog
-  is in `PROTOCOL.md`; do not invent frames.
+  is in `PROTOCOL.md`; do not invent frames. An `error` frame echoes the failing frame's
+  `requestId` when it had one, so the SPA can mark the exact optimistic message.
+- History: `history.load` returns the newest `limit` events (1..500) with a best-effort
+  `hasMore`; there is no cursor, so the phone's "Load earlier messages" re-reads a larger tail.
 - Security headers, strict CSP (`script-src 'self'`), body/socket caps, per-address PIN rate limit.
 - Push: fan-out limiter, foreground suppression (visibility frames), per-session reply throttle,
   per-device test limit.
+
+## Server modules (`server/frames/`)
+
+`server.js` keeps transport/auth/HTTP/state; the 30 client frame handlers live in
+`server/frames/{connection,sessions,prompts,queue,activity,interactions,settings,history}.js`
+and are mixed into the class prototype. Each module exports its method object and its frame map;
+`FRAME_HANDLERS` merges them, so adding a frame means one module entry plus the catalog and
+`PROTOCOL.md`.
 
 ## Bridge (`bridge.js`)
 
@@ -44,10 +57,13 @@ Optional-service access via `ctx.get`, so a deployment missing a service degrade
 crashes. Main surfaces:
 
 - `sessionController`: list/search/create/resume/prompt/cancel, events/history pages, projections,
-  model catalog/selection, rename/fork.
+  model catalog/selection, rename/fork (`atSeq` is the branch-from-message path).
 - `agents`: live agent lookup (`agents.get(sessionId)`), used for queue, commands, prompt fallbacks.
 - `approval/request`, `user-questions/request`: watermark interceptors answered by the phone first
-  (desktop dock mirrors the same pending list; first answer wins).
+  (desktop dock mirrors the same pending list; first answer wins). Question answers normalize the
+  documented encoding (single-select custom overrides `selected`; every question is filled), a
+  dismissal goes through `question.cancel`, and a timed window that closes reports `continued`
+  so the card stays answerable through its `callId`.
 - `workspaceRegistry`: project workspaces, pinned/archived sets, `workspaceId` per session row.
 - `commands`: preset + host registry union via `commands.list(agent)`;
   `PHONE_HIDDEN_COMMANDS` / `PHONE_HIDDEN_COMMAND_DEFINITION_IDS` keep `/export` and `/permission`
@@ -74,11 +90,28 @@ command/approval to show the canonical node.
 
 ## Phone SPA (`mobile/`)
 
-Vanilla JS, no build, no dependencies. `app.js` owns transport/state/render; `index.html` is the
-shell + inline SVG sprite; `styles.css` the design system; `sw.js` the PWA shell cache. Asset
+Vanilla JS, no build, no dependencies. `app.js` is a native ES module that owns
+transport/state/render and imports pure helpers from `lib/*` and `model/*`; `index.html` is the
+shell + inline SVG sprite; four cascade-ordered `styles/*.css` files carry the design system;
+`sw.js` the PWA shell cache; `/protocol.js` is shared with the Host and mock. Asset
 URLs are versioned (`?v=<n>`) and the SW cache name must match (`dsh-remote-v<n>`). Sheets are
 single-instance and rebuilt through `buildSheet()` (clears the body) — never call a sheet builder
 directly after an async frame or a spinner can survive under loaded rows.
+
+Recent interaction layers, all client-side over existing frames:
+
+- **Streaming**: deltas accumulate in memory and paint on an animation frame; the markdown re-parse
+  is throttled by measured render cost (capped at 500 ms) while the final answer renders
+  unthrottled. The reasoning block is a live timeline step (`Thinking · Ns` → `Thought for N
+  seconds`, shimmer/pulse, auto-fold) and running tool cards own a per-call elapsed timer.
+- **Composer**: one draft per session (memory only, cleared on send), paste/drop attachments, a
+  failed or rejected prompt kept as a bubble with Retry/Discard, and branch-from-message sending
+  `session.fork { atSeq }`.
+- **Transcript**: sticky-bottom follow via `ResizeObserver`, paged history ("Load earlier
+  messages") with scroll anchoring, and URL/search state unchanged.
+- **Accessibility**: question cards carry `aria-invalid`/`aria-describedby`, focus the offending
+  control, and announce validation through one page-level polite region; other sheets move focus
+  in/out and handle Escape.
 
 ## State and secrets
 

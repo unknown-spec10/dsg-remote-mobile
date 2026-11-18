@@ -4,6 +4,8 @@
 // broken reference, a missing security header, a cacheable asset or a broken PWA
 // install surface is a defect.
 import assert from 'node:assert/strict'
+import { request as httpRequest } from 'node:http'
+import { gunzipSync } from 'node:zlib'
 import { RemoteMobileServer } from '../server.js'
 
 const log = { info() {}, warn() {}, error() {} }
@@ -24,6 +26,29 @@ async function fetchOk(path, expectedType) {
   return { response, body }
 }
 
+/** Raw HTTP response so content-encoding is observable (fetch decompresses). */
+function rawGet(path, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const request = httpRequest({
+      hostname: '127.0.0.1',
+      port: server.port,
+      path,
+      method: 'GET',
+      headers,
+    }, (response) => {
+      const chunks = []
+      response.on('data', (chunk) => chunks.push(chunk))
+      response.on('end', () => resolve({
+        status: response.statusCode,
+        headers: response.headers,
+        body: Buffer.concat(chunks),
+      }))
+    })
+    request.on('error', reject)
+    request.end()
+  })
+}
+
 try {
   const pageResponse = await fetch(`${base}/`)
   const page = await pageResponse.text()
@@ -38,11 +63,11 @@ try {
   // The SPA busts its own cache with a version query, so match the reference and
   // then fetch exactly what the page asks for.
   const jsMatch = page.match(/src="(\/app\.js[^"]*)"/)
-  const cssMatch = page.match(/href="(\/styles\.css[^"]*)"/)
+  const cssMatches = [...page.matchAll(/href="(\/styles\/[^"]+\.css\?v=\d+)"/g)].map((match) => match[1])
   assert.ok(jsMatch, 'index.html does not reference /app.js')
-  assert.ok(cssMatch, 'index.html does not reference /styles.css')
+  assert.equal(cssMatches.length, 4, 'index.html must link the four stylesheet modules')
   assert.match(jsMatch[1], /\?v=\d+/, 'app.js reference is not cache-versioned')
-  assert.match(cssMatch[1], /\?v=\d+/, 'styles.css reference is not cache-versioned')
+  for (const path of cssMatches) assert.match(path, /\?v=\d+/, 'stylesheet reference is not cache-versioned')
   // Installability: manifest, touch icon and theme colour must be linked.
   assert.match(page, /rel="manifest" href="\/manifest\.webmanifest"/, 'index.html does not link the web app manifest')
   assert.match(page, /rel="apple-touch-icon"/, 'index.html does not link an apple touch icon')
@@ -51,12 +76,42 @@ try {
 
   for (const [path, contentType, cache] of [
     [jsMatch[1], /javascript/, /no-store/],
-    [cssMatch[1], /text\/css/, /no-store/],
+    ...cssMatches.map((path) => [path, /text\/css/, /no-store/]),
   ]) {
     const { response, body } = await fetchOk(path, contentType)
     assert.match(response.headers.get('cache-control') ?? '', cache, `${path} must not be cached`)
     assert.ok(body.length > 1000, `${path} unexpectedly small`)
     console.log(path, response.status, response.headers.get('content-type'), 'bytes', body.length)
+  }
+
+  // Text assets are precompressed for the phone link; the uncompressed body must
+  // still match exactly and the header set must stay cache-safe.
+  const compressed = await rawGet(jsMatch[1], { 'accept-encoding': 'gzip' })
+  assert.equal(compressed.status, 200, 'gzip app.js status')
+  assert.equal(compressed.headers['content-encoding'], 'gzip', 'app.js is not gzipped')
+  assert.match(compressed.headers.vary ?? '', /accept-encoding/, 'gzip responses must vary on accept-encoding')
+  assert.match(compressed.headers['cache-control'] ?? '', /no-store/, 'gzip app.js must stay no-store')
+  assert.deepEqual([...compressed.body.subarray(0, 2)], [0x1f, 0x8b], 'app.js gzip magic missing')
+  const plain = await rawGet(jsMatch[1])
+  assert.equal(plain.headers['content-encoding'], undefined, 'plain app.js must not claim gzip')
+  assert.equal(gunzipSync(compressed.body).toString('utf8'), plain.body.toString('utf8'), 'gzip body differs from the source')
+  console.log('gzip OK', compressed.body.length, 'bytes vs', plain.body.length, 'raw')
+
+  const pngCompressed = await rawGet('/icons/icon-192.png', { 'accept-encoding': 'gzip' })
+  assert.equal(pngCompressed.headers['content-encoding'], undefined, 'PNG must not be gzipped')
+
+  for (const modulePath of [
+    '/protocol.js',
+    '/lib/constants.js',
+    '/lib/errors.js',
+    '/lib/format.js',
+    '/model/question.js',
+    '/model/history.js',
+  ]) {
+    const moduleFile = await fetchOk(modulePath, /javascript/)
+    assert.ok(moduleFile.body.length > 100, `${modulePath} is unexpectedly small`)
+    assert.match(moduleFile.body, /\bexport\b/, `${modulePath} is not an ES module`)
+    console.log(modulePath, 'OK')
   }
 
   const js = (await fetchOk(jsMatch[1])).body

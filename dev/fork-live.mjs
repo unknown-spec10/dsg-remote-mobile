@@ -161,7 +161,7 @@ async function main() {
     log('turn completed')
 
     client.send({ type: 'history.load', sessionId: createdId, limit: 20 })
-    const history = await nextOfTypes(client, ['history'])
+    const history = await nextOfTypes(client, ['history'], 20000)
     const sequenced = (history.items ?? []).filter((item) => /^seq:\d+$/.test(String(item.id || '')))
     const userItem = [...sequenced].reverse().find((item) => item.kind === 'user')
     expect(userItem, 'no durable user message in history')

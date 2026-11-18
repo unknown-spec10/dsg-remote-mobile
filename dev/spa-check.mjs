@@ -12,6 +12,16 @@ const mobileDir = fileURLToPath(new URL('../mobile/', import.meta.url))
 const appSource = readFileSync(new URL('app.js', new URL('../mobile/', import.meta.url)), 'utf8')
 const html = readFileSync(`${mobileDir}index.html`, 'utf8')
 const sw = readFileSync(`${mobileDir}sw.js`, 'utf8')
+const modulePaths = [
+  '../protocol.js',
+  'lib/constants.js',
+  'lib/errors.js',
+  'lib/format.js',
+  'model/question.js',
+  'model/history.js',
+]
+const moduleSources = modulePaths.map((name) => readFileSync(new URL(name, new URL('../mobile/', import.meta.url)), 'utf8'))
+const allSource = [appSource, ...moduleSources].join('\n')
 
 /** Strip comments and string literals so identifier scanning sees real code only. */
 function stripNonCode(source) {
@@ -54,29 +64,29 @@ function stripNonCode(source) {
   return out
 }
 
-const code = stripNonCode(appSource)
+const code = stripNonCode(allSource)
 
 // Declarations are scanned in the original source: a naive string/regex stripper
 // can swallow code after a regex literal containing quotes, which would make a
 // real helper look undefined. Calls are scanned in the stripped code.
 const declared = new Set()
-for (const match of appSource.matchAll(/\bfunction\s+([A-Za-z_$][\w$]*)\s*\(/g)) declared.add(match[1])
-for (const match of appSource.matchAll(/\b(?:var|let|const)\s+([A-Za-z_$][\w$]*)\s*=/g)) declared.add(match[1])
-for (const match of appSource.matchAll(/(?<![.\w$])([\w$]+)\s*=\s*function/g)) declared.add(match[1])
+for (const match of allSource.matchAll(/\bfunction\s+([A-Za-z_$][\w$]*)\s*\(/g)) declared.add(match[1])
+for (const match of allSource.matchAll(/\b(?:var|let|const)\s+([A-Za-z_$][\w$]*)\s*=/g)) declared.add(match[1])
+for (const match of allSource.matchAll(/(?<![.\w$])([\w$]+)\s*=\s*function/g)) declared.add(match[1])
 // Parameters are callable identifiers too (e.g. `resolve` inside a Promise executor).
-for (const match of appSource.matchAll(/\bfunction\s*[A-Za-z_$\w]*\s*\(([^)]*)\)/g)) {
+for (const match of allSource.matchAll(/\bfunction\s*[A-Za-z_$\w]*\s*\(([^)]*)\)/g)) {
   for (const part of match[1].split(',')) {
     const name = part.trim().replace(/^\.\.\./, '').split(/[=\s]/)[0]
     if (/^[A-Za-z_$][\w$]*$/.test(name)) declared.add(name)
   }
 }
-for (const match of appSource.matchAll(/\(([^()]*)\)\s*=>/g)) {
+for (const match of allSource.matchAll(/\(([^()]*)\)\s*=>/g)) {
   for (const part of match[1].split(',')) {
     const name = part.trim().replace(/^\.\.\./, '').split(/[=\s]/)[0]
     if (/^[A-Za-z_$][\w$]*$/.test(name)) declared.add(name)
   }
 }
-for (const match of appSource.matchAll(/(?<![.\w$])([A-Za-z_$][\w$]*)\s*=>/g)) declared.add(match[1])
+for (const match of allSource.matchAll(/(?<![.\w$])([A-Za-z_$][\w$]*)\s*=>/g)) declared.add(match[1])
 
 const builtins = new Set([
   'if', 'for', 'while', 'switch', 'catch', 'function', 'return', 'typeof', 'new', 'else', 'do',
@@ -111,13 +121,20 @@ assert.deepEqual(
 
 // Version refs in the page and the service-worker precache must agree.
 const jsVersion = /src="\/app\.js\?v=(\d+)"/.exec(html)?.[1]
-const cssVersion = /href="\/styles\.css\?v=(\d+)"/.exec(html)?.[1]
 assert.ok(jsVersion, 'index.html does not reference /app.js?v=<n>')
-assert.equal(cssVersion, jsVersion, 'app.js and styles.css cache versions differ')
+const styleLinks = [...html.matchAll(/href="(\/styles\/[a-z]+\.css\?v=(\d+))"/g)]
+assert.equal(styleLinks.length, 4, 'index.html must link the four stylesheet modules')
+const styleOrder = styleLinks.map((match) => match[1].split('?')[0])
+assert.deepEqual(styleOrder, [
+  '/styles/tokens.css', '/styles/base.css', '/styles/components.css', '/styles/overrides.css',
+], 'stylesheet modules must load in cascade order')
+for (const match of styleLinks) {
+  assert.equal(match[2], jsVersion, `${match[1]} cache version differs from app.js`)
+  assert.ok(sw.includes(match[1]), `service worker precache does not name ${match[1]}`)
+}
 const cacheVersion = /var CACHE = 'dsh-remote-v(\d+)'/.exec(sw)?.[1]
 assert.equal(cacheVersion, jsVersion, 'service worker cache version differs from the page asset version')
 assert.ok(sw.includes(`/app.js?v=${jsVersion}`), 'service worker precache does not name the versioned app.js')
-assert.ok(sw.includes(`/styles.css?v=${jsVersion}`), 'service worker precache does not name the versioned styles.css')
 
 // Every DOM id the SPA caches must exist in the served HTML. Only the literal
 // id list inside cacheRefs() is considered (other refs are derived from it).
@@ -128,7 +145,31 @@ for (const match of idsBlock.matchAll(/'([a-z0-9-]+)'/g)) cachedIds.add(match[1]
 const missingIds = [...cachedIds].filter((id) => !html.includes(`id="${id}"`))
 assert.deepEqual(missingIds, [], 'SPA caches DOM ids that index.html does not contain')
 
+// The shell is a native ES module graph now: index.html must load it as a
+// module, every import must carry the shell version (so a half-updated service
+// worker cannot mix old modules with a new app.js), and every imported file
+// must be precached.
+assert.match(html, /<script type="module" src="\/app\.js\?v=\d+" defer><\/script>/, 'index.html must load app.js as a module')
+const imports = [
+  './protocol.js',
+  './lib/constants.js',
+  './lib/errors.js',
+  './lib/format.js',
+  './model/question.js',
+  './model/history.js',
+]
+for (const spec of imports) {
+  assert.ok(appSource.includes(`'${spec}?v=${jsVersion}'`), `app.js must import ${spec} with ?v=${jsVersion}`)
+  const served = spec === './protocol.js' ? '/protocol.js' : spec.slice(1)
+  assert.ok(sw.includes(`'${served}?v=${jsVersion}'`), `service worker precache is missing ${served}?v=${jsVersion}`)
+}
+for (const source of moduleSources) {
+  for (const match of source.matchAll(/from '(\.\.?\/[^']+\.js)(?:\?v=(\d+))?'/g)) {
+    assert.equal(match[2], jsVersion, `module import ${match[1]} must carry ?v=${jsVersion}`)
+  }
+}
+
 console.log(
-  `PASS spa check (${declared.size} helpers, ${cachedIds.size} cached ids, v${jsVersion})`
+  `PASS spa check (${declared.size} helpers, ${cachedIds.size} cached ids, v${jsVersion}, ${modulePaths.length} modules)`
 )
 

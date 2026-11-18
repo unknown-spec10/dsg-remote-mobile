@@ -12,6 +12,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join, relative, sep } from 'node:path'
+import { gzipSync } from 'node:zlib'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
@@ -95,11 +96,21 @@ assert.match(patch, /port:\s*3456/, 'cordis.patch.yml must keep the documented d
 
 // Everything the plugin needs at runtime or in its public docs.
 const required = [
-  'index.js', 'client.js', 'bridge.js', 'server.js', 'auth.js', 'push.js', 'qr.js',
+  'index.js', 'client.js', 'bridge.js', 'server.js', 'auth.js', 'push.js', 'qr.js', 'protocol.js',
   'cordis.patch.yml', 'icon.svg',
   'locale/en.json',
   'vendor/qrcode.js', 'vendor/LICENSE',
-  'mobile/index.html', 'mobile/app.js', 'mobile/styles.css',
+  'mobile/index.html', 'mobile/app.js',
+  'mobile/styles/tokens.css', 'mobile/styles/base.css', 'mobile/styles/components.css', 'mobile/styles/overrides.css',
+  'server/frames/activity.js',
+  'server/frames/connection.js',
+  'server/frames/history.js',
+  'server/frames/interactions.js',
+  'server/frames/prompts.js',
+  'server/frames/queue.js',
+  'server/frames/sessions.js',
+  'server/frames/settings.js',
+  'mobile/lib/constants.js', 'mobile/lib/errors.js', 'mobile/lib/format.js', 'mobile/model/question.js', 'mobile/model/history.js',
   'mobile/manifest.webmanifest', 'mobile/sw.js', 'mobile/favicon.svg',
   'mobile/icons/icon-192.png', 'mobile/icons/icon-512.png',
   'mobile/icons/icon-maskable-512.png', 'mobile/icons/apple-touch-icon.png',
@@ -242,5 +253,36 @@ for (const name of publishedText) {
   assert.ok(!/D:[\\/]Projects[\\/]/i.test(text), `${name} leaks a local project path`)
   assert.ok(!/\/Users\/[^/\s]+\//.test(text), `${name} leaks a local home path`)
 }
+
+// --- shell size budgets ---------------------------------------------------
+// The phone shell is served uncompressed from disk and gzipped on the wire.
+// Growth is allowed, but deliberately: raising a budget is a conscious edit.
+const kbytes = (bytes) => (bytes / 1024).toFixed(1)
+const budgets = [
+  ['mobile/app.js', 400 * 1024, 100 * 1024],
+]
+for (const [name, rawLimit, gzipLimit] of budgets) {
+  const body = readFileSync(join(root, name))
+  const gzipped = gzipSync(body, { level: 9 })
+  assert.ok(
+    body.length <= rawLimit,
+    `${name} is ${kbytes(body.length)} KB (budget ${kbytes(rawLimit)} KB)`,
+  )
+  assert.ok(
+    gzipped.length <= gzipLimit,
+    `${name}.gz is ${kbytes(gzipped.length)} KB (budget ${kbytes(gzipLimit)} KB)`,
+  )
+}
+const styleFiles = ['mobile/styles/tokens.css', 'mobile/styles/base.css', 'mobile/styles/components.css', 'mobile/styles/overrides.css']
+const styleRaw = styleFiles.reduce((total, name) => total + readFileSync(join(root, name)).length, 0)
+const styleGzip = styleFiles.reduce((total, name) => total + gzipSync(readFileSync(join(root, name)), { level: 9 }).length, 0)
+assert.ok(styleRaw <= 110 * 1024, `CSS shell is ${kbytes(styleRaw)} KB (budget 110 KB)`)
+assert.ok(styleGzip <= 24 * 1024, `CSS shell is ${kbytes(styleGzip)} KB gzipped (budget 24 KB)`)
+const shellGzip = ['mobile/app.js', ...styleFiles, 'mobile/index.html', 'mobile/sw.js']
+  .reduce((total, name) => total + gzipSync(readFileSync(join(root, name)), { level: 9 }).length, 0)
+assert.ok(
+  shellGzip <= 120 * 1024,
+  `first-load shell is ${kbytes(shellGzip)} KB gzipped (budget 120 KB)`,
+)
 
 console.log(`PASS release packaging check (${pkg.files.length} files entries, ${required.length} required assets, ${publishedText.length} published text files scanned)`)

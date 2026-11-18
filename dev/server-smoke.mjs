@@ -1283,6 +1283,15 @@ async function main() {
       'atSeq must reach the bridge'
     )
 
+    // History paging: the frame echoes the session, returns rows and a
+    // best-effort hasMore flag, and forwards the clamped limit to the bridge.
+    authedWs.send({ type: 'history.load', sessionId: 's1', limit: 120 })
+    const historyFrame = await nextOfType(authedWs, 'history')
+    assert.equal(historyFrame.sessionId, 's1')
+    assert.ok(Array.isArray(historyFrame.items) && historyFrame.items.length > 0)
+    assert.equal(historyFrame.hasMore, historyFrame.items.length >= 120)
+    assert.ok(bridge.calls.some((call) => call[0] === 'history' && call[2]?.limit === 120))
+
     // Literal content search.
     authedWs.send({ type: 'sessions.search', query: 'hello' })
     const found = await nextOfType(authedWs, 'sessions.found')

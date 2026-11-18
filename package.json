@@ -19,6 +19,11 @@
   "engines": {
     "node": ">=22"
   },
+  "scripts": {
+    "test:unit": "node --test dev/unit/auth.test.mjs dev/unit/server-upload.test.mjs",
+    "check": "node dev/release-check.mjs && node dev/protocol-check.mjs && node dev/server-smoke.mjs && node dev/changes-bridge-check.mjs && node dev/spa-check.mjs && node dev/static-check.mjs && node dev/client-check.mjs && node dev/push-check.mjs && node dev/desk-auth-check.mjs && node dev/toggle-check.mjs",
+    "check:ui": "node dev/question-ui-check.mjs && node dev/composer-ui-check.mjs"
+  },
   "keywords": [
     "deepseek-harness",
     "dsh",
@@ -32,36 +37,41 @@
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./protocol": "./protocol.js"
   },
   "files": [
-    "index.js",
-    "client.js",
-    "bridge.js",
-    "server.js",
     "auth.js",
-    "push.js",
-    "qr.js",
+    "bridge.js",
+    "client.js",
     "cordis.patch.yml",
-    "locale/*.json",
+    "docs/*.md",
+    "docs/screenshots/*.png",
     "icon.svg",
-    "vendor/qrcode.js",
-    "vendor/LICENSE",
-    "mobile/index.html",
+    "index.js",
+    "LICENSE",
+    "locale/*.json",
     "mobile/app.js",
-    "mobile/styles.css",
-    "mobile/manifest.webmanifest",
-    "mobile/sw.js",
     "mobile/favicon.svg",
     "mobile/icons/*.png",
+    "mobile/index.html",
+    "mobile/lib/*.js",
+    "mobile/manifest.webmanifest",
     "mobile/mock-server.js",
+    "mobile/model/*.js",
     "mobile/README.md",
-    "README.md",
+    "mobile/styles/*.css",
+    "mobile/sw.js",
+    "protocol.js",
     "PROTOCOL.md",
+    "push.js",
+    "qr.js",
+    "README.md",
     "SECURITY.md",
-    "LICENSE",
-    "docs/*.md",
-    "docs/screenshots/*.png"
+    "server.js",
+    "server/frames/*.js",
+    "vendor/LICENSE",
+    "vendor/qrcode.js"
   ],
   "dsh": {
     "bundle": {
@@ -70,7 +80,9 @@
     "client": {
       "platform": "web",
       "immediately": true,
-      "inject": ["@deepseek-ai/dsh-client-ui-conversation"]
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
     }
   }
 }

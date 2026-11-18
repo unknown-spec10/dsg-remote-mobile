@@ -4,9 +4,12 @@
 
 | File | Role |
 |---|---|
-| `index.html` | shell, inline SVG sprite, pairing/chat markup, `?v=<n>` asset refs |
-| `app.js` | transport, state, all screens/sheets, markdown renderer, highlighting, PWA/voice/push/share |
-| `styles.css` | tokens, light/dark, layout, components, safe areas, reduced motion |
+| `index.html` | shell, inline SVG sprite, pairing/chat markup, `?v=<n>` asset refs for the module graph |
+| `app.js` | ES module composition root: transport, state, screens/sheets, markdown renderer, highlighting, PWA/voice/push/share |
+| `lib/constants.js`, `lib/errors.js`, `lib/format.js` | pure helpers (no DOM): SPA constants, error taxonomy/debug hook, formatting |
+| `model/question.js`, `model/history.js` | pure wire models: question normalization/drafts/answers, durable history rows |
+| `styles/tokens.css`, `styles/base.css`, `styles/components.css`, `styles/overrides.css` | cascade-ordered stylesheets |
+| `../protocol.js` | shared wire limits + frame catalog, served as `/protocol.js` and imported by Host/mock/SPA |
 | `sw.js` | shell cache (`dsh-remote-v<n>`), navigation fallback, push handlers, diagnostics POST |
 | `manifest.webmanifest`, `favicon.svg`, `icons/` | installable PWA |
 | `mock-server.js` | dev-only protocol mock (not served by the plugin) |
@@ -152,8 +155,12 @@ the phone (the bridge only reports the `continued` outcome), so a timed card sho
 
 Shell changes need **both** numbers bumped together:
 
-- `index.html`: `/styles.css?v=<n>`, `/app.js?v=<n>`
-- `sw.js`: `CACHE = 'dsh-remote-v<n>'` and the matching PRECACHE URLs
+- `index.html`: `/app.js?v=<n>` and all four `/styles/*.css?v=<n>` links (same `n`)
+- ES module imports: every `./protocol.js`, `./lib/*.js` and `./model/*.js` specifier carries
+  `?v=<n>`, including imports between modules. This stops an installed service worker from
+  serving an old module next to a new `app.js`.
+- `sw.js`: `CACHE = 'dsh-remote-v<n>'` and the matching versioned PRECACHE URLs for
+  `/app.js`, `/protocol.js`, `/lib/*.js`, `/model/*.js` and the four stylesheets
 - `mobile/app.js`: no shell version (it reads the Host's `version` frame; `FALLBACK_VERSION` is the
   package version)
 

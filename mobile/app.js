@@ -1,3 +1,49 @@
+import {
+  HISTORY_DEFAULT_LIMIT,
+  HISTORY_MAX_LIMIT,
+  MAX_ATTACHMENTS,
+  MAX_UPLOAD_BYTES
+} from './protocol.js?v=27';
+import { HISTORY_PAGE, MAX_TOOL_OUTPUT } from './lib/constants.js?v=27';
+import {
+  fmtClock,
+  fmtMsgTime,
+  formatCountdown,
+  formatDetail,
+  formatDuration,
+  formatElapsed,
+  isoTime,
+  timeAgo
+} from './lib/format.js?v=27';
+import { debugError, describeServerError, setDebugLogging } from './lib/errors.js?v=27';
+import { normalizeHistoryItem } from './model/history.js?v=27';
+import {
+  answerForQuestion,
+  answerSummary,
+  answeredDraft,
+  buildQuestionAnswers,
+  completedDraft,
+  currentDraft,
+  currentQuestion,
+  emptyQuestionDraft,
+  ensureQuestionDraft,
+  firstIncompleteQuestion,
+  firstQuestionText,
+  formatAnswersText,
+  formatQuestionsText,
+  isQuestionReady,
+  newQuestionDraft,
+  normalizeAnswers,
+  normalizeQuestions,
+  parseQuestionOutput,
+  parseRecommendedLabel,
+  planReviewOf,
+  questionFeedback,
+  questionFeedbackId,
+  questionIndex,
+  questionKey,
+  recommendedOptions
+} from './model/question.js?v=27';
 /* ==========================================================================
    DSH Remote — mobile SPA
    Vanilla JS, zero dependencies, no build step.
@@ -14,13 +60,8 @@
   var FALLBACK_VERSION = '0.0.6';
   var LS_ACTIVE = 'dshrm.activeSession.v1';
   var PIN_LENGTH = 4;
-  var MAX_TOOL_OUTPUT = 120000;
-  var MAX_UPLOAD_BYTES = 32 * 1024 * 1024;
-  var MAX_ATTACHMENTS = 10;
   /* History paging: the Host returns the newest N events; asking for more
      re-reads a larger tail (there is no cursor in the wire protocol). */
-  var HISTORY_PAGE = 100;
-  var HISTORY_MAX = 500;
 
   /* Resilience tuning. The Host answers every ping; the pong watchdog only
      recovers a socket that has gone silent while the page is visible. Mobile
@@ -267,98 +308,13 @@
 
   /* ---------- Formatting helpers ----------------------------------------- */
 
-  function timeAgo(ts) {
-    var t = Number(ts) || 0;
-    if (!t) return 'just now';
-    var diff = Date.now() - t;
-    if (diff < 45000) return 'just now';
-    var min = Math.round(diff / 60000);
-    if (min < 60) return min + 'm ago';
-    var hr = Math.round(min / 60);
-    if (hr < 24) return hr + 'h ago';
-    var day = Math.round(hr / 24);
-    if (day < 7) return day + 'd ago';
-    try {
-      return new Date(t).toLocaleDateString(undefined, {
-        month: 'short',
-        day: 'numeric'
-      });
-    } catch (err) {
-      return '';
-    }
-  }
 
-  function fmtClock(ts) {
-    var d = new Date(Number(ts) || Date.now());
-    try {
-      return d.toLocaleTimeString(undefined, {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit'
-      });
-    } catch (err) {
-      return '';
-    }
-  }
 
-  function fmtMsgTime(ts) {
-    var t = Number(ts) || 0;
-    if (!t) return '';
-    try {
-      return new Date(t).toLocaleTimeString(undefined, {
-        hour: '2-digit',
-        minute: '2-digit'
-      });
-    } catch (err) {
-      return '';
-    }
-  }
 
-  function isoTime(ts) {
-    var t = Number(ts) || 0;
-    if (!t) return '';
-    try {
-      return new Date(t).toISOString();
-    } catch (err) {
-      return '';
-    }
-  }
 
-  function formatDuration(ms) {
-    if (typeof ms !== 'number' || !isFinite(ms)) return '';
-    if (ms < 1000) return Math.max(1, Math.round(ms)) + 'ms';
-    if (ms < 60000) return (ms / 1000).toFixed(ms < 10000 ? 1 : 0) + 's';
-    var mins = Math.floor(ms / 60000);
-    var secs = Math.round((ms % 60000) / 1000);
-    return mins + 'm ' + secs + 's';
-  }
 
-  function formatElapsed(ms) {
-    if (!ms || ms < 1000) return '0s';
-    var secs = Math.floor(ms / 1000);
-    if (secs < 60) return secs + 's';
-    var mins = Math.floor(secs / 60);
-    if (mins < 60) return mins + 'm ' + (secs % 60) + 's';
-    var hrs = Math.floor(mins / 60);
-    return hrs + 'h ' + (mins % 60) + 'm';
-  }
 
-  function formatCountdown(ms) {
-    var total = Math.max(0, Math.ceil(ms / 1000));
-    var mins = Math.floor(total / 60);
-    var secs = total % 60;
-    return mins + ':' + (secs < 10 ? '0' : '') + secs;
-  }
 
-  function formatDetail(detail) {
-    if (detail === null || detail === undefined || detail === '') return '';
-    if (typeof detail === 'string') return detail;
-    try {
-      return JSON.stringify(detail, null, 2);
-    } catch (err) {
-      return String(detail);
-    }
-  }
 
   /* Device metadata is additive: canApprove defaults true for older Hosts. */
   function normalizeDevice(device) {
@@ -461,7 +417,7 @@
     uploads: [],
     uploadPump: false,
     pendingPromptCount: 0,
-    historyLimit: 50,
+    historyLimit: HISTORY_DEFAULT_LIMIT,
     historyHasMore: false,
     historyLoading: false,
     historyPrep: null,
@@ -719,7 +675,7 @@
       sendFrame({
         type: 'history.load',
         sessionId: S.activeSessionId,
-        limit: S.historyLimit || 50
+        limit: S.historyLimit || HISTORY_DEFAULT_LIMIT
       });
       sendFrame({ type: 'context.get', sessionId: S.activeSessionId });
       sendFrame({
@@ -1068,6 +1024,11 @@
       }
     }
     cacheRefs();
+    try {
+      setDebugLogging(new URLSearchParams(location.search).get('debug') === '1');
+    } catch (err) {
+      /* an unparseable query is not a failure */
+    }
     readShareParams();
     S.sessionLink = readSessionLink();
     buildAttachmentUI();
@@ -1821,7 +1782,7 @@
     if (switched) {
       /* A fresh open starts at the Host's default page; "Load earlier" grows it. */
       S.historyLimit = 50;
-      S.historyHasMore = openedHistory.length >= 50;
+      S.historyHasMore = openedHistory.length >= HISTORY_DEFAULT_LIMIT;
       S.historyLoading = false;
       S.historyPrep = null;
       replaceTranscript(openedHistory);
@@ -1871,8 +1832,8 @@
       toast('Reconnecting — try again in a moment.');
       return;
     }
-    var next = Math.min(HISTORY_MAX, (S.historyLimit || 50) + HISTORY_PAGE);
-    if (next <= (S.historyLimit || 50)) return;
+    var next = Math.min(HISTORY_MAX_LIMIT, (S.historyLimit || 50) + HISTORY_PAGE);
+    if (next <= (S.historyLimit || HISTORY_DEFAULT_LIMIT)) return;
     S.historyPrep = {
       height: refs.chatScroll.scrollHeight,
       top: refs.chatScroll.scrollTop
@@ -1893,7 +1854,7 @@
     ) {
       S.historyLoading = false;
       S.historyPrep = null;
-      S.historyLimit = Math.max(50, next - HISTORY_PAGE);
+      S.historyLimit = Math.max(HISTORY_DEFAULT_LIMIT, next - HISTORY_PAGE);
       if (button) {
         button.disabled = false;
         button.textContent = 'Load earlier messages';
@@ -2059,7 +2020,7 @@
       sendFrame({
         type: 'history.load',
         sessionId: S.activeSessionId,
-        limit: S.historyLimit || 50
+        limit: S.historyLimit || HISTORY_DEFAULT_LIMIT
       });
     }
     requestContext();
@@ -2501,148 +2462,19 @@
 
   /* ---------- Questions (ask_user_question) ------------------------------ */
 
-  var QUESTION_STATUS_READY = {
-    pending: true,
-    submitting: true,
-    waiting: true
-  };
 
-  function normalizeQuestions(list) {
-    var out = [];
-    if (!Array.isArray(list)) return out;
-    list.forEach(function (raw, index) {
-      if (!raw || typeof raw !== 'object') return;
-      var id = raw.id === null || raw.id === undefined ? 'q' + index : String(raw.id);
-      var options = [];
-      (Array.isArray(raw.options) ? raw.options : []).forEach(function (opt) {
-        if (typeof opt === 'string') {
-          options.push({ label: opt, description: '' });
-          return;
-        }
-        if (!opt || opt.label === null || opt.label === undefined) return;
-        options.push({
-          label: String(opt.label),
-          description: opt.description ? String(opt.description) : ''
-        });
-      });
-      var question = {
-        id: id,
-        question: raw.question ? String(raw.question) : '',
-        header: raw.header ? String(raw.header) : '',
-        detail: raw.detail ? String(raw.detail) : '',
-        multiSelect: raw.multiSelect === true || raw.multi_select === true,
-        options: options
-      };
-      if (raw.intent && typeof raw.intent === 'object') {
-        question.intent = {
-          kind: raw.intent.kind ? String(raw.intent.kind) : '',
-          approve: raw.intent.approve ? String(raw.intent.approve) : '',
-          reject: raw.intent.reject ? String(raw.intent.reject) : '',
-          always: raw.intent.always ? String(raw.intent.always) : ''
-        };
-      }
-      out.push(question);
-    });
-    return out;
-  }
 
   /**
    * The desktop composer strips a trailing "(recommended)" / "（推荐）" marker
    * from an option label and shows it as a badge instead; the answer value
    * keeps the original label.
    */
-  var QUESTION_RECOMMENDED_SUFFIX = /\s*(?:\((?:recommended|推荐)\)|（(?:recommended|推荐)）)\s*$/i;
 
-  function parseRecommendedLabel(label) {
-    var text = String(label === null || label === undefined ? '' : label);
-    if (QUESTION_RECOMMENDED_SUFFIX.test(text)) {
-      return { label: text.replace(QUESTION_RECOMMENDED_SUFFIX, ''), recommended: true };
-    }
-    return { label: text, recommended: false };
-  }
 
   /* Implicit draft selection the desktop still submits: every marked choice of
      a multi-select question, or a marked first choice of a single-select one. */
-  function recommendedOptions(q) {
-    var labels = (q && q.options ? q.options : []).map(function (opt) {
-      return opt.label;
-    });
-    var candidates = q && q.multiSelect === true ? labels : labels.slice(0, 1);
-    return candidates.filter(function (label) {
-      return parseRecommendedLabel(label).recommended;
-    });
-  }
 
-  function normalizeAnswers(list) {
-    var out = [];
-    if (!Array.isArray(list)) return out;
-    list.forEach(function (raw) {
-      if (!raw || typeof raw !== 'object') return;
-      if (raw.id === null || raw.id === undefined) return;
-      var selected = [];
-      if (Array.isArray(raw.selected)) {
-        raw.selected.forEach(function (label) {
-          if (label !== null && label !== undefined) selected.push(String(label));
-        });
-      } else if (typeof raw.selected === 'string' && raw.selected) {
-        selected.push(raw.selected);
-      }
-      var answer = { id: String(raw.id), selected: selected };
-      if (raw.custom !== null && raw.custom !== undefined && String(raw.custom).trim()) {
-        answer.custom = String(raw.custom);
-      }
-      out.push(answer);
-    });
-    return out;
-  }
 
-  function parseQuestionOutput(output) {
-    if (output === null || output === undefined) return null;
-    var text = String(output).trim();
-    if (!text) return null;
-    var parsed = null;
-    try {
-      parsed = JSON.parse(text);
-    } catch (err) {
-      var braceStart = text.indexOf('{');
-      var braceEnd = text.lastIndexOf('}');
-      if (braceStart >= 0 && braceEnd > braceStart) {
-        try {
-          parsed = JSON.parse(text.slice(braceStart, braceEnd + 1));
-        } catch (err2) {
-          parsed = null;
-        }
-      }
-      if (!parsed) {
-        var arrStart = text.indexOf('[');
-        var arrEnd = text.lastIndexOf(']');
-        if (arrStart >= 0 && arrEnd > arrStart) {
-          try {
-            parsed = JSON.parse(text.slice(arrStart, arrEnd + 1));
-          } catch (err3) {
-            parsed = null;
-          }
-        }
-      }
-    }
-    if (parsed === null || parsed === undefined) return null;
-    var outcome = null;
-    var list = null;
-    /* A timed call whose foreground window closed records `{ pending: true }`;
-       it is still answerable through the call id, not an answered question. */
-    var pending = !!(parsed && typeof parsed === 'object' && parsed.pending === true);
-    if (Array.isArray(parsed)) {
-      list = parsed;
-    } else if (parsed && Array.isArray(parsed.answers)) {
-      list = parsed.answers;
-      if (parsed.outcome) outcome = String(parsed.outcome);
-    } else if (parsed && parsed.selected !== undefined) {
-      list = [parsed];
-    } else if (parsed && typeof parsed === 'object' && parsed.outcome) {
-      outcome = String(parsed.outcome);
-    }
-    return { answers: normalizeAnswers(list), outcome: outcome, pending: pending };
-  }
 
   /**
    * One draft per question. A recommended option starts selected so the card
@@ -2650,70 +2482,17 @@
    * desktop composer does. `skipped` is the explicit per-question skip the wire
    * encodes as `{ id, selected: [] }`.
    */
-  function emptyQuestionDraft(q) {
-    return { selected: recommendedOptions(q), custom: '', skipped: false };
-  }
 
-  function newQuestionDraft(questions) {
-    var draft = {};
-    (questions || []).forEach(function (q) {
-      draft[q.id] = emptyQuestionDraft(q);
-    });
-    return draft;
-  }
 
-  function ensureQuestionDraft(item, q) {
-    if (!item.draft) item.draft = {};
-    if (!item.draft[q.id]) item.draft[q.id] = emptyQuestionDraft(q);
-    return item.draft[q.id];
-  }
 
-  function answeredDraft(draft) {
-    return !!(
-      draft &&
-      ((draft.selected && draft.selected.length) ||
-        String(draft.custom || '').trim())
-    );
-  }
 
-  function completedDraft(draft) {
-    return !!draft && (answeredDraft(draft) || draft.skipped === true);
-  }
 
-  function questionIndex(item) {
-    var count = item.questions.length;
-    var index = typeof item.index === 'number' ? item.index : 0;
-    if (!Number.isFinite(index) || index < 0) index = 0;
-    if (index > count - 1) index = count - 1;
-    return count > 0 ? index : 0;
-  }
 
-  function currentQuestion(item) {
-    return item.questions[questionIndex(item)] || null;
-  }
 
-  function currentDraft(item) {
-    var q = currentQuestion(item);
-    return q ? ensureQuestionDraft(item, q) : null;
-  }
 
   /* The first question the user has neither answered nor skipped, or -1. */
-  function firstIncompleteQuestion(item) {
-    for (var i = 0; i < item.questions.length; i += 1) {
-      if (!completedDraft(ensureQuestionDraft(item, item.questions[i]))) return i;
-    }
-    return -1;
-  }
 
-  function isQuestionReady(item) {
-    return !!(item && QUESTION_STATUS_READY[item.status]);
-  }
 
-  function questionKey(item) {
-    if (item.requestId) return 'r:' + item.requestId;
-    if (item.callId) return 'c:' + item.callId;
-    return 'i:' + item.id;
-  }
 
   function registerQuestion(item) {
     var key = questionKey(item);
@@ -2864,80 +2643,10 @@
     registerQuestion(item);
   }
 
-  function firstQuestionText(questions) {
-    if (!questions || !questions.length) return 'Question from Harness';
-    return questions[0].question || 'Question from Harness';
-  }
 
-  function formatQuestionsText(questions) {
-    return (questions || [])
-      .map(function (q, index) {
-        var lines = [index + 1 + '. ' + (q.question || 'Question')];
-        q.options.forEach(function (opt) {
-          lines.push(
-            '   - ' + opt.label + (opt.description ? ' — ' + opt.description : '')
-          );
-        });
-        return lines.join('\n');
-      })
-      .join('\n\n');
-  }
 
-  function answerForQuestion(item, question, index) {
-    var answers = item.resolvedAnswers || [];
-    for (var i = 0; i < answers.length; i++) {
-      if (answers[i].id === question.id) return answers[i];
-    }
-    if (Number.isInteger(index) && answers[index]) return answers[index];
-    return null;
-  }
 
-  function answerSummary(item, question, index) {
-    var answer = answerForQuestion(item, question, index);
-    if (!answer) {
-      if (item.outcome === 'declined') return 'Skipped';
-      if (item.outcome === 'unavailable' || item.outcome === 'continued') return 'No answer';
-      var draft = item.draft && item.draft[question.id];
-      if (draft && draft.skipped === true) return 'Skipped';
-      /* Only a live draft can stand in for a missing record; a settled card's
-         implicit recommended preselection is not what the user answered. */
-      if (draft && !item.readOnly) {
-        var parts = [];
-        if (draft.selected && draft.selected.length) {
-          parts.push(draft.selected.join(', '));
-        }
-        if (String(draft.custom || '').trim()) {
-          parts.push('Other: ' + String(draft.custom).trim());
-        }
-        if (parts.length) return parts.join(' · ');
-      }
-      return 'Answered';
-    }
-    var selected = [];
-    if (answer.selected && answer.selected.length) {
-      selected.push(answer.selected.join(', '));
-    }
-    if (answer.custom) selected.push('Other: ' + answer.custom);
-    return selected.length ? selected.join(' · ') : 'Skipped';
-  }
 
-  function formatAnswersText(item) {
-    var lines = [];
-    (item.questions || []).forEach(function (q, index) {
-      lines.push(
-        index + 1 + '. ' + (q.question || 'Question') + '\n   → ' + answerSummary(item, q, index)
-      );
-    });
-    if (!lines.length && item.resolvedAnswers && item.resolvedAnswers.length) {
-      item.resolvedAnswers.forEach(function (answer) {
-        var value = answer.selected.length
-          ? answer.selected.join(', ')
-          : answer.custom || 'Answered';
-        lines.push(answer.id + ': ' + value);
-      });
-    }
-    return lines.join('\n\n');
-  }
 
   /**
    * Build the wire batch exactly as the desktop composer does:
@@ -2948,22 +2657,6 @@
    * Every question appears in the batch, so a partially answered request can no
    * longer be submitted as "the rest skipped".
    */
-  function buildQuestionAnswers(item) {
-    return item.questions.map(function (q) {
-      var draft = ensureQuestionDraft(item, q);
-      if (draft.skipped === true) return { id: q.id, selected: [] };
-      var custom = String(draft.custom || '').trim();
-      var selected = (draft.selected || []).slice();
-      if (custom) {
-        return {
-          id: q.id,
-          selected: q.multiSelect === true ? selected : [],
-          custom: custom
-        };
-      }
-      return { id: q.id, selected: selected };
-    });
-  }
 
   function sessionLabelFor(sessionId) {
     if (!sessionId) return '';
@@ -3548,7 +3241,9 @@
   }
 
   function onServerError(frame) {
-    var message = frame.message || 'The Harness reported an error.';
+    var described = describeServerError(frame);
+    var message = described.message;
+    debugError('server-error', frame);
     if (frame.requestId) {
       if (!(S.pendingSteer && S.pendingSteer.requestId === frame.requestId)) {
         failPendingPrompt(frame);
@@ -3623,7 +3318,7 @@
     pushActivity({
       kind: 'error',
       title: message,
-      sub: frame.code ? 'Code: ' + frame.code : ''
+      sub: described.action || (frame.code ? 'Code: ' + frame.code : '')
     });
     if (frame.code === 'not-found') {
       clearTimeout(S.openTimer);
@@ -3710,121 +3405,6 @@
 
   /* ---------- Transcript model ------------------------------------------- */
 
-  function normalizeHistoryItem(raw) {
-    if (!raw || typeof raw !== 'object') return null;
-    var kind = raw.kind;
-    var ts = Number(raw.ts) || 0;
-    if (kind === 'user') {
-      var userAttachments = [];
-      if (Array.isArray(raw.attachments)) {
-        raw.attachments.forEach(function (attachment) {
-          if (!attachment || attachment.name === undefined) return;
-          var entry = {
-            name: String(attachment.name),
-            size: Number(attachment.size) || 0,
-            mediaType: attachment.mediaType ? String(attachment.mediaType) : '',
-            path: attachment.path ? String(attachment.path) : '',
-            relativePath: attachment.relativePath
-              ? String(attachment.relativePath)
-              : ''
-          };
-          userAttachments.push(entry);
-        });
-      }
-      return {
-        kind: 'user',
-        id: raw.id || 'u-' + ts,
-        text: raw.text == null ? '' : String(raw.text),
-        ts: ts,
-        attachments: userAttachments.length ? userAttachments : null
-      };
-    }
-    if (kind === 'assistant') {
-      return {
-        kind: 'assistant',
-        id: raw.id || 'a-' + ts,
-        text: raw.text == null ? '' : String(raw.text),
-        ts: ts
-      };
-    }
-    if (kind === 'tool') {
-      var rawQuestionPayload = raw.question;
-      var hasQuestionPayload =
-        rawQuestionPayload &&
-        (Array.isArray(rawQuestionPayload.questions)
-          ? rawQuestionPayload.questions.length > 0
-          : raw.name === 'ask_user_question');
-      if (rawQuestionPayload && hasQuestionPayload) {
-        var historyQuestions = normalizeQuestions(rawQuestionPayload.questions);
-        var parsedHistory = parseQuestionOutput(raw.output);
-        var historyPending =
-          !!parsedHistory && parsedHistory.pending === true && !!raw.callId;
-        var historyOutcome = raw.ok === false
-          ? 'unavailable'
-          : historyPending
-            ? 'pending'
-            : parsedHistory && parsedHistory.outcome === 'declined'
-              ? 'declined'
-              : parsedHistory && parsedHistory.outcome === 'unavailable'
-                ? 'unavailable'
-                : 'answered';
-        return {
-          kind: 'question',
-          id: raw.id || 'tool:' + (raw.callId || ts),
-          sessionId: null,
-          callId: raw.callId || raw.question.callId || null,
-          requestId: raw.requestId || raw.question.requestId || null,
-          title: raw.title || '',
-          questions: historyQuestions,
-          draft: newQuestionDraft(historyQuestions),
-          index: 0,
-          error: null,
-          continued: historyPending,
-          showPlan: false,
-          status: historyOutcome,
-          outcome: historyOutcome === 'pending' ? null : historyOutcome,
-          resolvedAnswers: parsedHistory ? parsedHistory.answers : null,
-          rawOutput: raw.output == null ? '' : String(raw.output).slice(0, MAX_TOOL_OUTPUT),
-          readOnly: historyOutcome !== 'pending',
-          fromHistory: true,
-          ts: ts
-        };
-      }
-      return {
-        kind: 'tool',
-        id: raw.id || 'tool:' + (raw.callId || ts),
-        callId: raw.callId || null,
-        name: raw.name || 'tool',
-        title: raw.title || '',
-        argsPreview: raw.argsPreview || '',
-        detail: raw.detail || null,
-        output: raw.output == null ? '' : String(raw.output).slice(0, MAX_TOOL_OUTPUT),
-        diff: raw.diff || null,
-        ok: raw.ok === undefined || raw.ok === null ? null : !!raw.ok,
-        durationMs:
-          typeof raw.durationMs === 'number' ? raw.durationMs : null,
-        ts: ts,
-        expanded: false
-      };
-    }
-    if (kind === 'error') {
-      return {
-        kind: 'error',
-        id: raw.id || 'e-' + ts,
-        text: raw.text == null ? '' : String(raw.text),
-        ts: ts
-      };
-    }
-    if (kind === 'system') {
-      return {
-        kind: 'system',
-        id: raw.id || 's-' + ts,
-        text: raw.text == null ? '' : String(raw.text),
-        ts: ts
-      };
-    }
-    return null;
-  }
 
   function replaceTranscript(items) {
     var previous = S.messages;
@@ -4527,13 +4107,7 @@
     return el('span', { class: 'question-status ' + cls, text: text });
   }
 
-  function questionFeedback(item) {
-    return item.error ? String(item.error) : '';
-  }
 
-  function questionFeedbackId(item) {
-    return 'qf-' + String(item.id).replace(/[^a-zA-Z0-9_-]/g, '');
-  }
 
   /**
    * One polite live region for the page. A message that appears *because* the
@@ -5033,21 +4607,6 @@
 
   /* ---------- Plan review (presentation intent) --------------------------- */
 
-  function planReviewOf(item) {
-    if (!item || item.questions.length !== 1) return null;
-    var q = item.questions[0];
-    var intent = q.intent;
-    if (!intent || intent.kind !== 'plan-review' || !q.detail) return null;
-    if (q.multiSelect === true) return null;
-    var options = q.options || [];
-    if (options.length > 2) return null;
-    var approve = null;
-    options.forEach(function (opt) {
-      if (opt.label === intent.approve) approve = opt;
-    });
-    if (!approve) return null;
-    return { question: q, approve: approve, plan: q.detail };
-  }
 
   function answerPlanReview(item, review) {
     if (!item || item.status !== 'pending') return;
@@ -7395,6 +6954,31 @@
       if (event.key === 'Escape') {
         event.stopPropagation();
         closeSheet();
+        return;
+      }
+      if (event.key !== 'Tab' || !S.sheet) return;
+      var nodes = refs.sheet.querySelectorAll(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      var focusables = [];
+      for (var i = 0; i < nodes.length; i += 1) {
+        if (nodes[i].getClientRects().length > 0) focusables.push(nodes[i]);
+      }
+      if (!focusables.length) {
+        event.preventDefault();
+        refs.sheet.focus({ preventScroll: true });
+        return;
+      }
+      var first = focusables[0];
+      var last = focusables[focusables.length - 1];
+      if (event.shiftKey) {
+        if (document.activeElement === first || document.activeElement === refs.sheet) {
+          event.preventDefault();
+          last.focus({ preventScroll: true });
+        }
+      } else if (document.activeElement === last) {
+        event.preventDefault();
+        first.focus({ preventScroll: true });
       }
     });
     bindSheetDrag();
@@ -7455,6 +7039,8 @@
       refs.scrim.hidden = false;
       refs.sheet.hidden = false;
       refs.sheet.setAttribute('tabindex', '-1');
+      /* aria-modal alone does not stop Tab from reaching the page behind. */
+      if (refs.app) refs.app.setAttribute('inert', '');
       window.requestAnimationFrame(function () {
         refs.scrim.classList.add('is-open');
         refs.sheet.classList.add('is-open');
@@ -7493,6 +7079,7 @@
         refs.scrim.hidden = true;
       }
     }, reduceMotion ? 0 : 340);
+    if (refs.app) refs.app.removeAttribute('inert');
     if (restore && typeof restore.focus === 'function' && document.contains(restore)) {
       try {
         restore.focus({ preventScroll: true });

@@ -186,6 +186,49 @@ try {
   )
   check('the button hides once history is exhausted', historyAfter.button, false)
 
+  // --- Sheets are modal: inert page, trapped Tab, restored focus -------------
+  await evaluate(`(() => {
+    const opener = document.getElementById('btn-sessions');
+    opener.focus();
+    opener.click();
+  })()`)
+  await waitForExpression("!document.getElementById('sheet').hidden", 5000)
+  const modal = await evaluate(`(() => {
+    const nodes = [...document.querySelectorAll('#sheet button:not([disabled]), #sheet [href], #sheet input:not([disabled]), #sheet [tabindex]:not([tabindex="-1"])')]
+      .filter((node) => node.getClientRects().length > 0);
+    return {
+      inert: document.getElementById('app').hasAttribute('inert'),
+      focusables: nodes.length,
+    };
+  })()`)
+  check('a sheet marks the page inert', modal.inert, true)
+  check('a sheet has focusable controls', modal.focusables > 0, true)
+
+  const trapped = await evaluate(`(() => {
+    const nodes = [...document.querySelectorAll('#sheet button:not([disabled]), #sheet [href], #sheet input:not([disabled]), #sheet [tabindex]:not([tabindex="-1"])')]
+      .filter((node) => node.getClientRects().length > 0);
+    const first = nodes[0];
+    const last = nodes[nodes.length - 1];
+    last.focus();
+    last.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    const forward = document.activeElement === first;
+    first.focus();
+    first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
+    const backward = document.activeElement === last;
+    return { forward, backward };
+  })()`)
+  check('Tab wraps to the first sheet control', trapped.forward, true)
+  check('Shift+Tab wraps to the last sheet control', trapped.backward, true)
+
+  await evaluate(`document.getElementById('sheet').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`)
+  await waitForExpression("document.getElementById('sheet').hidden", 5000)
+  const sheetClosed = await evaluate(`({
+    inert: document.getElementById('app').hasAttribute('inert'),
+    focusRestored: document.activeElement === document.getElementById('btn-sessions'),
+  })`)
+  check('closing the sheet releases inert', sheetClosed.inert, false)
+  check('closing the sheet restores focus to the opener', sheetClosed.focusRestored, true)
+
   // --- A failed upload keeps the file with an inline retry -------------------
   await evaluate(`(() => {
     const input = document.querySelector('.attach-input');

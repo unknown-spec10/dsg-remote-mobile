@@ -16,16 +16,19 @@ Run from the repository root. These must stay green before any commit.
 | Command | Covers |
 |---|---|
 | `node --check server.js` (and `bridge.js`, `auth.js`, `push.js`, `index.js`, `client.js`, `qr.js`, `mobile/app.js`, `mobile/sw.js`, `mobile/mock-server.js`) | syntax/ESM validity |
-| `node dev/release-check.mjs` | npm `files` completeness, required assets (README screenshots), semver + version consistency (6 places), client registration id == package name, `/permission`+`/export` hidden, no personal paths/TODOs/FIXME/eval/child_process in shipped files, publish metadata |
+| `node dev/release-check.mjs` | npm `files` completeness, required assets (README screenshots), semver + version consistency (6 places), shell raw/gzip size budgets, client registration id == package name, `/permission`+`/export` hidden, no personal paths/TODOs/FIXME/eval/child_process in shipped files, publish metadata |
+| `node dev/protocol-check.mjs` | client frame catalog == server dispatch == mock switch == PROTOCOL.md, frame methods exist, shared limits imported |
 | `node dev/server-smoke.mjs` | HTTP/WS transport against a fake bridge: pairing, cookies, limits, frames, approvals/questions, push surface, uploads |
 | `node dev/push-check.mjs` | RFC 8291 Appendix A byte-exact vector, VAPID JWT verify, aes128gcm decrypt, endpoint allowlist, pruning, caps, log hygiene, server wiring |
 | `node dev/changes-bridge-check.mjs` | context meter, changed files/diffs, command registry union + hidden set, workspace mapping |
 | `node dev/spa-check.mjs` | undefined SPA helpers, cached DOM ids, `?v=` refs vs SW `CACHE`/`PRECACHE` |
+| `npm run check:ui` | runs both headless Chrome suites below |
 | `node dev/question-ui-check.mjs` | headless Chrome against the bundled mock (no Host): question-card parity — pager, numbering, recommended badge/preselect, single-select custom rules, per-question skip, batch validation with `aria-invalid`/live-region/focus behavior, dismiss (`question.cancel`), plan-review intent |
 | `node dev/composer-ui-check.mjs` | headless Chrome against the bundled mock (no Host): failed-upload retry, sent attachment rendering, sticky-bottom follow and jump-to-latest, live thinking timeline (`Thinking · Ns` → folded `Thought for N seconds`), running-tool timer, per-session drafts, branch-from-message fork, rejected-prompt retry, history paging, paste/drop attachments (`RM_UPLOAD_FAIL_FIRST` fails the first upload; `RM_LONG_HISTORY` seeds 120 older events) |
 | `node dev/static-check.mjs` | served shell/assets, content types, `no-store`, CSP/security headers, PWA surface, share target |
 | `node dev/client-check.mjs` | executes the client bundle against a fake module loader + React shim, asserts slot registrations |
 | `node dev/desk-auth-check.mjs` | desktop pairing endpoint loopback/desk-key policy and same-origin route |
+| `node --test dev/unit/auth.test.mjs dev/unit/server-upload.test.mjs` | unit level: constant-time compare, token one-shot, PIN lockout, cookie tamper/expiry, state import, HTTP upload auth/bytes |
 | `node dev/toggle-check.mjs` | the on/off switch closes and reopens the listener |
 
 ## Live checks

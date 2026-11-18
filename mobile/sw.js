@@ -11,11 +11,20 @@
  */
 'use strict';
 
-var CACHE = 'dsh-remote-v26';
+var CACHE = 'dsh-remote-v27';
 var PRECACHE = [
   '/',
-  '/app.js?v=26',
-  '/styles.css?v=26',
+  '/app.js?v=27',
+  '/protocol.js?v=27',
+  '/lib/constants.js?v=27',
+  '/lib/errors.js?v=27',
+  '/lib/format.js?v=27',
+  '/model/question.js?v=27',
+  '/model/history.js?v=27',
+  '/styles/tokens.css?v=27',
+  '/styles/base.css?v=27',
+  '/styles/components.css?v=27',
+  '/styles/overrides.css?v=27',
   '/manifest.webmanifest',
   '/favicon.svg',
   '/icons/icon-192.png',
@@ -48,7 +57,16 @@ function reportPush(kind, detail) {
 var SHELL_PATHS = {  '/': true,
   '/index.html': true,
   '/app.js': true,
-  '/styles.css': true,
+  '/protocol.js': true,
+  '/lib/constants.js': true,
+  '/lib/errors.js': true,
+  '/lib/format.js': true,
+  '/model/question.js': true,
+  '/model/history.js': true,
+  '/styles/tokens.css': true,
+  '/styles/base.css': true,
+  '/styles/components.css': true,
+  '/styles/overrides.css': true,
   '/manifest.webmanifest': true,
   '/favicon.svg': true,
   '/icons/icon-192.png': true,

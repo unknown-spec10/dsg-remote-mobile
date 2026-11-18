@@ -8,10 +8,24 @@ import { homedir, networkInterfaces } from 'node:os'
 import { appendFile, readFile, writeFile, rename } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { gzipSync } from 'node:zlib'
 
 import { createAuth, equals } from './auth.js'
 import { createPushService } from './push.js'
 import { qrSvg } from './qr.js'
+import {
+  HISTORY_DEFAULT_LIMIT,
+  HISTORY_MAX_LIMIT,
+  MAX_UPLOAD_BYTES,
+} from './protocol.js'
+import { connectionFrameMethods, connectionFrameMap } from './server/frames/connection.js'
+import { sessionsFrameMethods, sessionsFrameMap } from './server/frames/sessions.js'
+import { promptsFrameMethods, promptsFrameMap } from './server/frames/prompts.js'
+import { queueFrameMethods, queueFrameMap } from './server/frames/queue.js'
+import { activityFrameMethods, activityFrameMap } from './server/frames/activity.js'
+import { interactionsFrameMethods, interactionsFrameMap } from './server/frames/interactions.js'
+import { settingsFrameMethods, settingsFrameMap } from './server/frames/settings.js'
+import { historyFrameMethods, historyFrameMap } from './server/frames/history.js'
 
 const VERSION = '0.0.6'
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
@@ -36,7 +50,16 @@ const STATIC_FILES = new Map([
   ['/', { file: 'index.html', type: 'text/html; charset=utf-8' }],
   ['/index.html', { file: 'index.html', type: 'text/html; charset=utf-8' }],
   ['/app.js', { file: 'app.js', type: 'text/javascript; charset=utf-8' }],
-  ['/styles.css', { file: 'styles.css', type: 'text/css; charset=utf-8' }],
+  ['/protocol.js', { file: '../protocol.js', type: 'text/javascript; charset=utf-8' }],
+  ['/lib/constants.js', { file: 'lib/constants.js', type: 'text/javascript; charset=utf-8' }],
+  ['/lib/errors.js', { file: 'lib/errors.js', type: 'text/javascript; charset=utf-8' }],
+  ['/lib/format.js', { file: 'lib/format.js', type: 'text/javascript; charset=utf-8' }],
+  ['/model/question.js', { file: 'model/question.js', type: 'text/javascript; charset=utf-8' }],
+  ['/model/history.js', { file: 'model/history.js', type: 'text/javascript; charset=utf-8' }],
+  ['/styles/tokens.css', { file: 'styles/tokens.css', type: 'text/css; charset=utf-8' }],
+  ['/styles/base.css', { file: 'styles/base.css', type: 'text/css; charset=utf-8' }],
+  ['/styles/components.css', { file: 'styles/components.css', type: 'text/css; charset=utf-8' }],
+  ['/styles/overrides.css', { file: 'styles/overrides.css', type: 'text/css; charset=utf-8' }],
   // Installable web app. The service worker must be served from the site root so
   // its scope covers the whole app.
   ['/manifest.webmanifest', { file: 'manifest.webmanifest', type: 'application/manifest+json; charset=utf-8' }],
@@ -47,6 +70,15 @@ const STATIC_FILES = new Map([
   ['/icons/apple-touch-icon.png', { file: 'icons/apple-touch-icon.png', type: 'image/png' }],
   ['/favicon.svg', { file: 'favicon.svg', type: 'image/svg+xml' }],
 ])
+
+/** Text-ish shell assets are precompressed; images are already compressed. */
+function isCompressibleType(type) {
+  return /^text\//.test(type) ||
+    type.startsWith('application/json') ||
+    type.startsWith('application/manifest+json') ||
+    type.startsWith('application/javascript') ||
+    type.startsWith('image/svg+xml')
+}
 
 function normalizeIp(value) {
   if (typeof value !== 'string') return 'unknown'
@@ -433,6 +465,19 @@ function resolveEnabled(statePath) {
  * The plugin's mobile server. `start()` is idempotent; `stop()` releases every
  * socket, timer and listener.
  */
+
+
+const FRAME_HANDLERS = Object.freeze({
+  ...connectionFrameMap,
+  ...sessionsFrameMap,
+  ...promptsFrameMap,
+  ...queueFrameMap,
+  ...activityFrameMap,
+  ...interactionsFrameMap,
+  ...settingsFrameMap,
+  ...historyFrameMap,
+})
+
 export class RemoteMobileServer {
   /**
    * @param {object} ctx Cordis host context (accepted for parity with the other
@@ -561,7 +606,11 @@ export class RemoteMobileServer {
       try {
         const file = fileURLToPath(new URL(`./mobile/${spec.file}`, import.meta.url))
         const body = await readFile(file)
-        this.staticCache.set(route, { body, type: spec.type })
+        const entry = { body, type: spec.type }
+        // Precompress text once at listener start: the phone shell changes only
+        // with a version bump, and a 363 KB app.js is ~82 KB over the wire.
+        if (isCompressibleType(spec.type)) entry.gzip = gzipSync(body, { level: 9 })
+        this.staticCache.set(route, entry)
       } catch (error) {
         this.log.warn?.(`remote-mobile: cannot read mobile/${spec.file}: ${error instanceof Error ? error.message : String(error)}`)
       }
@@ -1117,7 +1166,7 @@ export class RemoteMobileServer {
       }
       let body
       try {
-        body = await readBodyBuffer(req, 32 * 1024 * 1024)
+        body = await readBodyBuffer(req, MAX_UPLOAD_BYTES)
       } catch (error) {
         jsonResponse(res, error instanceof Error && error.message === 'body-too-large' ? 413 : 400, { error: 'bad-upload' })
         return
@@ -1208,9 +1257,16 @@ export class RemoteMobileServer {
         "frame-ancestors 'none'",
       ].join('; ')
     }
+    const acceptsGzip = /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))
+    const gzip = stat.gzip !== undefined && acceptsGzip ? stat.gzip : null
+    if (stat.gzip !== undefined) headers.vary = 'accept-encoding'
+    if (gzip !== null) {
+      headers['content-encoding'] = 'gzip'
+      headers['content-length'] = String(gzip.length)
+    }
     res.writeHead(200, headers)
     if (req.method === 'HEAD') res.end()
-    else res.end(stat.body)
+    else res.end(gzip ?? stat.body)
   }
 
   async handlePair(req, res) {
@@ -1847,435 +1903,41 @@ export class RemoteMobileServer {
 
   async handleFrame(peer, frame) {
     const type = typeof frame.type === 'string' ? frame.type : ''
-    switch (type) {
-      case 'ping':
-        peer.sendObject({ type: 'pong', t: frame.t ?? 0 })
-        return
-      case 'client.visibility': {
-        // The SPA reports whether its page is visible (foreground). While any
-        // phone page is visible no Web Push is sent; unknown/backgrounded is the
-        // default so a phone that never reports still receives notifications.
-        const visible = frame.visible === true
-        this.deviceVisibility.set(peer.device.id, visible)
-        peer.sendObject({ type: 'visibility', visible })
-        return
-      }
-      case 'sessions.list': {
-        const sessions = await this.callBridge('listSessions')
-        peer.sendObject({
-          type: 'sessions',
-          sessions: Array.isArray(sessions) ? sessions : [],
-          workspaces: await this.fetchWorkspaces(),
-          activeSessionId: null,
-        })
-        return
-      }
-      case 'sessions.open': {
-        if (typeof frame.sessionId !== 'string') throw new Error('sessionId required')
-        const opened = await this.callBridge('openSession', frame.sessionId)
-        peer.sendObject({
-          type: 'session.opened',
-          session: opened?.session ?? null,
-          history: opened?.history ?? [],
-          queue: Array.isArray(opened?.queue) ? opened.queue : [],
-          context: opened?.context ?? null,
-        })
-        return
-      }
-      case 'session.rename': {
-        if (typeof frame.sessionId !== 'string' || typeof frame.title !== 'string') {
-          throw new Error('sessionId and title required')
-        }
-        const result = await this.callBridgeResult('renameSession', frame.sessionId, frame.title)
-        if (!result.ok) {
-          peer.sendObject({ type: 'error', code: result.code, message: result.message })
-          return
-        }
-        const sessions = await this.fetchSessions()
-        const session = sessions.find((item) => item && item.id === frame.sessionId) ?? null
-        this.broadcast({
-          type: 'session.updated',
-          sessionId: frame.sessionId,
-          title: result.value?.title ?? frame.title,
-          session,
-        })
-        this.broadcast({ type: 'sessions', sessions, workspaces: await this.fetchWorkspaces(), activeSessionId: null })
-        return
-      }
-      case 'session.fork': {
-        if (typeof frame.sessionId !== 'string') throw new Error('sessionId required')
-        const atSeq = Number.isInteger(frame.atSeq) && frame.atSeq >= 0 ? frame.atSeq : undefined
-        const result = await this.callBridgeResult('forkSession', frame.sessionId, atSeq)
-        if (!result.ok) {
-          peer.sendObject({ type: 'error', code: result.code, message: result.message })
-          return
-        }
-        const forkId = result.value?.sessionId
-        this.broadcastSessionRefresh()
-        if (typeof forkId !== 'string') return
-        // Open the fork for the requesting phone through the normal path; the
-        // other devices get the new row from the `sessions` refresh.
-        try {
-          const opened = await this.callBridge('openSession', forkId)
-          peer.sendObject({
-            type: 'session.opened',
-            session: opened?.session ?? null,
-            history: opened?.history ?? [],
-            queue: Array.isArray(opened?.queue) ? opened.queue : [],
-            context: opened?.context ?? null,
-          })
-        } catch (error) {
-          peer.sendObject({
-            type: 'error',
-            code: 'internal',
-            message: `the fork was created but could not be opened: ${error instanceof Error ? error.message : String(error)}`,
-          })
-        }
-        return
-      }
-      case 'sessions.search': {
-        if (typeof frame.query !== 'string') throw new Error('query required')
-        const result = await this.callBridgeResult('searchSessions', frame.query)
-        if (!result.ok) {
-          peer.sendObject({ type: 'error', code: result.code, message: result.message })
-          return
-        }
-        peer.sendObject({
-          type: 'sessions.found',
-          query: result.value?.query ?? frame.query,
-          results: Array.isArray(result.value?.results) ? result.value.results : [],
-          hasMore: result.value?.hasMore === true,
-        })
-        return
-      }
-      case 'session.pin':
-      case 'session.unpin': {
-        if (typeof frame.sessionId !== 'string') throw new Error('sessionId required')
-        const result = await this.callBridgeResult('setSessionPinned', frame.sessionId, type === 'session.pin')
-        if (!result.ok) {
-          peer.sendObject({ type: 'error', code: result.code, message: result.message })
-          return
-        }
-        peer.sendObject({
-          type: 'session.pinned',
-          sessionId: frame.sessionId,
-          pinned: result.value?.pinned === true,
-          archived: result.value?.archived === true,
-        })
-        this.broadcastSessionRefresh()
-        return
-      }
-      case 'session.archive':
-      case 'session.unarchive': {
-        if (typeof frame.sessionId !== 'string') throw new Error('sessionId required')
-        const stopActivity = frame.stopActivity === true
-        const result = await this.callBridgeResult(
-          'setSessionArchived',
-          frame.sessionId,
-          type === 'session.archive',
-          stopActivity,
-        )
-        if (!result.ok) {
-          peer.sendObject({ type: 'error', code: result.code, message: result.message })
-          return
-        }
-        peer.sendObject({
-          type: 'session.archived',
-          sessionId: frame.sessionId,
-          archived: result.value?.archived === true,
-          pinned: result.value?.pinned === true,
-        })
-        this.broadcastSessionRefresh()
-        return
-      }
-      case 'queue.list': {
-        if (typeof frame.sessionId !== 'string') throw new Error('sessionId required')
-        const result = await this.callBridgeResult('listQueue', frame.sessionId)
-        if (!result.ok) {
-          peer.sendObject({ type: 'error', code: result.code, message: result.message })
-          return
-        }
-        peer.sendObject({
-          type: 'queue',
-          sessionId: frame.sessionId,
-          items: Array.isArray(result.value?.items) ? result.value.items : [],
-          pendingInput: Array.isArray(result.value?.pendingInput) ? result.value.pendingInput : [],
-          running: result.value?.running === true,
-          active: result.value?.active === true,
-        })
-        return
-      }
-      case 'queue.update': {
-        if (typeof frame.sessionId !== 'string' || typeof frame.itemId !== 'string') {
-          throw new Error('sessionId and itemId required')
-        }
-        const action = frame.action === 'edit' || frame.action === 'remove' || frame.action === 'steer'
-          ? frame.action
-          : null
-        if (action === null) throw new Error('action must be edit, remove or steer')
-        const result = await this.callBridgeResult(
-          'updateQueue',
-          frame.sessionId,
-          frame.itemId,
-          action,
-          typeof frame.text === 'string' ? frame.text : undefined,
-        )
-        if (!result.ok) {
-          peer.sendObject({ type: 'error', code: result.code, message: result.message })
-          return
-        }
-        // Ack only to the requesting device; every device learns the new queue
-        // from the bridge's own `queue.changed` push. Read the live state once
-        // more so the ack carries the full queue-frame shape.
-        const state = await this.callBridgeResult('listQueue', frame.sessionId)
-        peer.sendObject({
-          type: 'queue',
-          sessionId: frame.sessionId,
-          items: Array.isArray(result.value?.items) ? result.value.items : [],
-          pendingInput: state.ok && Array.isArray(state.value?.pendingInput) ? state.value.pendingInput : [],
-          running: state.ok ? state.value?.running === true : true,
-          active: state.ok ? state.value?.active === true : true,
-        })
-        return
-      }
-      case 'context.get': {
-        if (typeof frame.sessionId !== 'string') throw new Error('sessionId required')
-        const result = await this.callBridgeResult('contextFor', frame.sessionId)
-        if (!result.ok) {
-          peer.sendObject({ type: 'error', code: result.code, message: result.message })
-          return
-        }
-        peer.sendObject({
-          type: 'context',
-          sessionId: frame.sessionId,
-          usedTokens: result.value?.usedTokens ?? null,
-          pressureTokens: result.value?.pressureTokens ?? null,
-          projectedTokens: result.value?.projectedTokens ?? null,
-          contextWindow: result.value?.contextWindow ?? null,
-          basis: typeof result.value?.basis === 'string' ? result.value.basis : 'unknown',
-          tokenUsage: result.value?.tokenUsage ?? null,
-        })
-        return
-      }
-      case 'changes.list': {
-        if (typeof frame.sessionId !== 'string') throw new Error('sessionId required')
-        const result = await this.callBridgeResult('changesList', frame.sessionId, frame.limit)
-        if (!result.ok) {
-          peer.sendObject({ type: 'error', code: result.code, message: result.message })
-          return
-        }
-        peer.sendObject({
-          type: 'changes',
-          sessionId: frame.sessionId,
-          items: Array.isArray(result.value?.items) ? result.value.items : [],
-        })
-        return
-      }
-      case 'changes.diff': {
-        if (typeof frame.sessionId !== 'string' || !Number.isInteger(frame.seq) || !Number.isInteger(frame.index)) {
-          throw new Error('sessionId, seq and index required')
-        }
-        const result = await this.callBridgeResult('changesDiff', frame.sessionId, frame.seq, frame.index)
-        if (!result.ok) {
-          peer.sendObject({ type: 'error', code: result.code, message: result.message })
-          return
-        }
-        peer.sendObject({
-          type: 'changes.diff',
-          sessionId: frame.sessionId,
-          seq: result.value?.seq ?? frame.seq,
-          index: result.value?.index ?? frame.index,
-          kind: typeof result.value?.kind === 'string' ? result.value.kind : 'text',
-          path: typeof result.value?.path === 'string' ? result.value.path : '',
-          coarse: result.value?.coarse === true,
-          hunks: Array.isArray(result.value?.hunks) ? result.value.hunks : [],
-        })
-        return
-      }
-      case 'commands.list': {
-        if (typeof frame.sessionId !== 'string') throw new Error('sessionId required')
-        const result = await this.callBridgeResult('listCommands', frame.sessionId)
-        if (!result.ok) {
-          peer.sendObject({ type: 'error', code: result.code, message: result.message })
-          return
-        }
-        peer.sendObject({
-          type: 'commands',
-          sessionId: frame.sessionId,
-          available: result.value?.available === true,
-          items: Array.isArray(result.value?.items) ? result.value.items : [],
-          reason: typeof result.value?.reason === 'string' ? result.value.reason : null,
-        })
-        return
-      }
-      case 'commands.execute': {
-        if (typeof frame.sessionId !== 'string' || typeof frame.line !== 'string') {
-          throw new Error('sessionId and line required')
-        }
-        const result = await this.callBridgeResult('executeCommand', frame.sessionId, frame.line)
-        if (!result.ok) {
-          peer.sendObject({ type: 'error', code: result.code, message: result.message })
-          return
-        }
-        peer.sendObject({
-          type: 'command.result',
-          sessionId: frame.sessionId,
-          commandId: result.value?.commandId ?? null,
-          name: typeof result.value?.name === 'string' ? result.value.name : '',
-          kind: result.value?.kind === 'error' ? 'error' : 'success',
-          text: typeof result.value?.text === 'string' ? result.value.text : null,
-          sourceEventSeq: result.value?.sourceEventSeq ?? null,
-        })
-        return
-      }
-      case 'sessions.create': {
-        const cwd = typeof frame.cwd === 'string' ? frame.cwd.trim() : ''
-        const created = await this.callBridge('createSession', {
-          preset: typeof frame.preset === 'string' ? frame.preset : undefined,
-          cwd: cwd.length > 0 ? cwd : undefined,
-        })
-        peer.sendObject({
-          type: 'sessions',
-          sessions: await this.fetchSessions(),
-          workspaces: await this.fetchWorkspaces(),
-          activeSessionId: created?.id ?? null,
-        })
-        return
-      }
-      case 'history.load': {
-        if (typeof frame.sessionId !== 'string') throw new Error('sessionId required')
-        const limit = Number.isInteger(frame.limit) ? Math.min(Math.max(frame.limit, 1), 500) : 50
-        const items = await this.callBridge('history', frame.sessionId, { limit })
-        peer.sendObject({
-          type: 'history',
-          sessionId: frame.sessionId,
-          items: Array.isArray(items) ? items : [],
-          // Best effort: a full page means older events may exist.
-          hasMore: Array.isArray(items) && items.length >= limit,
-        })
-        return
-      }
-      case 'prompt': {
-        const hasText = typeof frame.text === 'string' && frame.text.trim().length > 0
-        const hasAttachments = Array.isArray(frame.attachments) && frame.attachments.length > 0
-        if (typeof frame.sessionId !== 'string' || (!hasText && !hasAttachments)) {
-          throw new Error('sessionId and text or attachments required')
-        }
-        await this.callBridge(
-          'prompt',
-          frame.sessionId,
-          typeof frame.text === 'string' ? frame.text : '',
-          typeof frame.requestId === 'string' ? frame.requestId : undefined,
-          Array.isArray(frame.attachments) ? frame.attachments : undefined,
-          frame.mode === 'steer' ? 'steer' : 'queue',
-        )
-        return
-      }
-      case 'stop': {
-        if (typeof frame.sessionId !== 'string') throw new Error('sessionId required')
-        await this.callBridge('cancel', frame.sessionId)
-        return
-      }
-      case 'approval.answer': {
-        if (typeof frame.requestId !== 'string') throw new Error('requestId required')
-        // Per-device permission: a device the owner restricted may not answer.
-        if (peer.device.canApprove === false) {
-          peer.sendObject({
-            type: 'error',
-            code: 'forbidden',
-            message: 'this device is not allowed to answer approvals',
-          })
-          return
-        }
-        const decision = frame.decision === 'allow' ? 'allow' : frame.decision === 'reject' ? 'reject' : null
-        if (decision === null) throw new Error('decision must be allow or reject')
-        this.answerOrigins.set(frame.requestId, 'phone')
-        let accepted
-        try {
-          accepted = await this.callBridge('answerApproval', frame.requestId, decision)
-        } finally {
-          this.answerOrigins.delete(frame.requestId)
-        }
-        this.appendDebug(`approval.answer req=${frame.requestId} decision=${decision} accepted=${accepted !== false}`)
-        if (accepted === false) {
-          peer.sendObject({ type: 'error', code: 'not-found', message: 'approval is no longer pending' })
-        }
-        return
-      }
-      case 'question.answer': {
-        if (!Array.isArray(frame.answers)) throw new Error('answers required')
-        const requestId = typeof frame.requestId === 'string' ? frame.requestId : undefined
-        if (requestId !== undefined) this.answerOrigins.set(requestId, 'phone')
-        let result
-        try {
-          result = await this.callBridge('answerQuestion', {
-            requestId,
-            sessionId: typeof frame.sessionId === 'string' ? frame.sessionId : undefined,
-            callId: typeof frame.callId === 'string' ? frame.callId : undefined,
-            answers: frame.answers,
-          })
-        } finally {
-          if (requestId !== undefined) this.answerOrigins.delete(requestId)
-        }
-        if (result === false) {
-          peer.sendObject({ type: 'error', code: 'not-found', message: 'the question is no longer open' })
-        }
-        return
-      }
-      case 'question.cancel': {
-        const requestId = typeof frame.requestId === 'string' ? frame.requestId : undefined
-        if (requestId === undefined) throw new Error('requestId required')
-        const result = await this.callBridgeResult('cancelQuestion', {
-          requestId,
-          callId: typeof frame.callId === 'string' ? frame.callId : undefined,
-        })
-        if (!result.ok || result.value !== true) {
-          peer.sendObject({ type: 'error', code: 'not-found', message: 'the question is no longer open' })
-          return
-        }
-        this.appendDebug(`question.cancel req=${requestId}`)
-        return
-      }
-      case 'model.list': {
-        const models = await this.callBridge('listModels')
-        peer.sendObject({ type: 'models', catalog: models?.catalog ?? [], current: models?.current ?? null })
-        return
-      }
-      case 'model.select': {
-        if (typeof frame.sessionId !== 'string' || typeof frame.provider !== 'string' || typeof frame.model !== 'string') {
-          throw new Error('sessionId, provider and model required')
-        }
-        await this.callBridge('selectModel', frame.sessionId, {
-          provider: frame.provider,
-          model: frame.model,
-          reasoningEffort: frame.reasoningEffort ?? null,
-        })
-        return
-      }
-      case 'preset.list': {
-        const presets = await this.callBridge('listPresets')
-        peer.sendObject({ type: 'presets', presets: presets?.presets ?? [], current: presets?.current ?? null })
-        return
-      }
-      case 'limits': {
-        const result = await this.callBridgeResult('imageLimits')
-        peer.sendObject({
-          type: 'limits',
-          image: result.ok && result.value && typeof result.value === 'object' ? result.value.image ?? null : null,
-        })
-        return
-      }
-      case 'preset.select': {
-        if (typeof frame.sessionId !== 'string' || typeof frame.preset !== 'string') {
-          throw new Error('sessionId and preset required')
-        }
-        await this.callBridge('selectPreset', frame.sessionId, frame.preset)
-        return
-      }
-      default:
-        peer.sendObject({ type: 'error', code: 'bad-request', message: `unknown frame type ${type}` })
+    const method = FRAME_HANDLERS[type]
+    if (method === undefined) {
+      peer.sendObject({ type: 'error', code: 'bad-request', message: `unknown frame type ${type}` })
+      return
     }
+    await this[method](peer, frame, type)
   }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
   broadcast(value) {
     for (const peer of this.peers) peer.sendObject(value)
@@ -2736,5 +2398,14 @@ export class RemoteMobileServer {
     this.broadcastSessionRefresh(250)
   }
 }
+Object.assign(RemoteMobileServer.prototype, connectionFrameMethods)
+Object.assign(RemoteMobileServer.prototype, sessionsFrameMethods)
+Object.assign(RemoteMobileServer.prototype, promptsFrameMethods)
+Object.assign(RemoteMobileServer.prototype, queueFrameMethods)
+Object.assign(RemoteMobileServer.prototype, activityFrameMethods)
+Object.assign(RemoteMobileServer.prototype, interactionsFrameMethods)
+Object.assign(RemoteMobileServer.prototype, settingsFrameMethods)
+Object.assign(RemoteMobileServer.prototype, historyFrameMethods)
+
 
 

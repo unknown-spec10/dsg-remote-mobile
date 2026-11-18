@@ -1,0 +1,261 @@
+/* Hover, responsive, reduced-motion and overflow hardening: last in cascade. */
+
+/* ---------- Hover polish (fine pointers only) ---------------------------- */
+@media (hover: hover) and (pointer: fine) {
+  .iconbtn:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+
+  .tab:hover {
+    color: var(--text-2);
+  }
+
+  .tab.is-active:hover {
+    color: var(--text);
+  }
+
+  .prompt-mode-btn:not(.is-active):hover {
+    background: var(--surface-3);
+    color: var(--text-3);
+  }
+
+  .row:hover {
+    background: var(--surface-2);
+  }
+
+  .chip:hover {
+    background: var(--surface-2);
+    border-color: var(--border-strong);
+  }
+
+  .tool-head:hover {
+    background: var(--surface-2);
+  }
+
+  .q-option:hover {
+    border-color: var(--border-strong);
+    background: var(--surface-2);
+  }
+
+  .msg-action:hover,
+  .md-copy:hover {
+    color: var(--text);
+    background: var(--pill-soft);
+  }
+
+  .send-btn:not([disabled]):hover {
+    opacity: 0.9;
+  }
+
+  .attach-btn:not([disabled]):hover,
+  .attachment-remove:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+}
+
+/* ---------- Responsive details ------------------------------------------ */
+@media (max-width: 380px) {
+  :root {
+    --prose-size: 17px;
+  }
+
+  .messages {
+    padding-left: calc(16px + var(--safe-l));
+    padding-right: calc(16px + var(--safe-r));
+  }
+
+  .activity-list {
+    padding-left: calc(14px + var(--safe-l));
+    padding-right: calc(14px + var(--safe-r));
+  }
+
+  .activity-bar {
+    padding-left: calc(14px + var(--safe-l));
+    padding-right: calc(14px + var(--safe-r));
+  }
+
+  .pair-title {
+    font-size: 31px;
+  }
+
+  .pin-slot {
+    height: 60px;
+    font-size: 23px;
+  }
+
+  .pin-slots {
+    gap: 8px;
+  }
+
+  .tab {
+    min-width: 96px;
+  }
+
+  /* Keep the meta row on one line on the narrowest phones: a shorter track
+     leaves room for the note and the model chip while the meter stays centred. */
+  .composer-meta {
+    gap: 4px 8px;
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  .context-track {
+    width: 40px;
+  }
+
+  /* While a run is live the right cluster shows Queue/Steer next to the same
+     centred meter; drop the decorative track (the numbers stay) so the cluster
+     still fits inside its side track and the meter stays on centre. */
+  .composer-meta.has-mode .context-track {
+    display: none;
+  }
+
+  .prompt-mode-btn {
+    padding: 0 7px;
+    font-size: 10px;
+  }
+}
+
+@media (min-height: 900px) {
+  .messages {
+    gap: 24px;
+  }
+}
+
+@media (max-height: 560px) {
+  .pairing {
+    justify-content: flex-start;
+    padding-top: calc(20px + var(--safe-t));
+  }
+
+  .pairing-card {
+    margin: 0 auto;
+  }
+
+  .pairing-foot {
+    margin-top: 24px;
+  }
+
+  .brand .logo-mark {
+    margin-bottom: 14px;
+  }
+
+  .pair-form {
+    margin-top: 20px;
+  }
+
+  .pin-slot {
+    height: 54px;
+  }
+}
+
+/* ---------- Reduced motion ----------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .cursor {
+    opacity: 0.6;
+  }
+
+  .msg {
+    animation: none;
+  }
+
+  .tool-body,
+  .act-body {
+    transition: none;
+  }
+
+  .reasoning-title.is-shimmer,
+  .tool-status.is-running.is-shimmer {
+    animation: none;
+    color: var(--text-3);
+    background: none;
+    -webkit-text-fill-color: currentColor;
+  }
+
+  .reasoning.is-active .reasoning-dot {
+    animation: none;
+  }
+}
+
+.question-session {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--text);
+  opacity: 0.6;
+}
+
+.question-session .btn {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.session-notice {
+  grid-row: 3;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 calc(14px + var(--safe-r)) 6px calc(14px + var(--safe-l));
+  padding: 7px 8px 7px 12px;
+  border-radius: var(--radius-m);
+  border: 1px solid var(--warn-line, rgba(138, 90, 31, 0.28));
+  background: var(--warn-soft, rgba(138, 90, 31, 0.08));
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.session-notice-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.session-notice .btn { flex: 0 0 auto; padding: 5px 10px; font-size: 12px; }
+
+/* ---------- Horizontal overflow hardening -------------------------------- */
+/* The single app column must never be sized by a child's min-content (a
+   textarea's intrinsic width, a nowrap tool title, a wide change card), or a
+   narrow phone clips the right edge of the chat and the composer. */
+.app {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.app > * {
+  min-width: 0;
+}
+
+.composer,
+.composer-shell,
+.composer-box,
+.composer-meta,
+.composer-input,
+.messages,
+.msg,
+.msg-assistant,
+.md,
+.tool,
+.changes-panel,
+.activity-list,
+.queue-strip,
+.archived-banner {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.composer-input {
+  flex: 1 1 0;
+}

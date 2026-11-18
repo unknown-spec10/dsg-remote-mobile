@@ -65,11 +65,13 @@ Two halves live in one package:
 |---|---|
 | `index.js` | Host entry: creates bridge + `RemoteMobileServer`, registers DSH web routes and the page bootstrap global |
 | `server.js` | HTTP/WS transport, pairing, cookies, rate limits, push endpoints, listener lifecycle |
+| `server/frames/*.js` | the 30 client frame handlers, grouped by domain and mixed into the server prototype |
+| `protocol.js` | shared wire limits + client frame catalog (Host, mock and SPA) |
 | `bridge.js` | All Host-service interaction (`sessionController`, `agents`, `workspaceRegistry`, `commands`, approvals, questions, attachments) |
 | `auth.js` | Device registry, HMAC cookie signing, PIN/token TTLs and rate limiting |
 | `push.js` | RFC 8291 `aes128gcm` + RFC 8292 VAPID Web Push, subscription validation, state import/export |
 | `client.js` | Desktop Settings section (QR/PIN/devices) + approval dock |
-| `mobile/` | Zero-dependency SPA (`index.html`, `app.js`, `styles.css`, `sw.js`, manifest, icons) + dev mock |
+| `mobile/` | Zero-dependency SPA (`index.html`, `app.js` ES-module root, `lib/*`, `model/*`, `styles/*.css`, `sw.js`, manifest, icons) + dev mock |
 | `dev/` | Deterministic checks + live checks + screenshot generator. Not shipped in npm |
 | `docs/` | PROTOCOL/SECURITY companions, research notes, verification log |
 | `.agent/` | This guide's deep dives |
@@ -84,6 +86,11 @@ All commands run from the repository root. Node >= 22.
 # syntax + deterministic checks (no Host needed)
 node --check server.js; node --check bridge.js; node --check auth.js; node --check push.js
 node --check index.js; node --check client.js; node --check qr.js
+npm run check                    # release, transport, bridge, SPA, static, client, push, auth, toggle
+npm run test:unit                # node:test unit suite (pairing/upload)
+npm run check                    # deterministic suite (release, protocol, transport, bridge, SPA, static, client, push, auth, toggle)
+npm run test:unit                # node:test unit suite (pairing/auth, HTTP upload)
+npm run check:ui                 # headless Chrome question + composer suites
 node dev/release-check.mjs       # packaging, versions, client id, permission-hidden, path leaks
 node dev/server-smoke.mjs        # transport/pairing/approvals/push surface against a fake bridge
 node dev/push-check.mjs          # RFC 8291 vector + VAPID + encryption + endpoint allowlist
