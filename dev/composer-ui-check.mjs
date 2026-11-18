@@ -172,6 +172,26 @@ try {
   check('the menu title carries the context reading', /^Context .+ \/ .+ · \d+%$/.test(contextUi.title), true)
   check('the ring arc has a progress offset', Number(contextUi.offset) >= 0 && Number(contextUi.offset) <= 1, true)
 
+  // --- The ring opens an actionable context sheet ---------------------------
+  await evaluate("document.getElementById('menu-ring').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))")
+  await waitForExpression("!document.getElementById('sheet').hidden && document.getElementById('sheet-title').textContent === 'Context'", 5000)
+  const contextSheet = await evaluate(`(() => {
+    const hero = document.querySelector('.context-hero');
+    return {
+      hero: !!hero,
+      value: hero ? hero.querySelector('.context-hero-value')?.textContent : '',
+      sub: hero ? hero.querySelector('.context-hero-sub')?.textContent : '',
+      actions: [...document.querySelectorAll('.sheet-body .row-title')].map((node) => node.textContent),
+    };
+  })()`)
+  check('the context ring opens a context sheet', contextSheet.hero, true)
+  check('the context sheet shows the percentage', /^\d+%$/.test(contextSheet.value), true)
+  check('the context sheet shows used / window', /tokens$/.test(contextSheet.sub), true)
+  check('the context sheet offers compact', contextSheet.actions.includes('Compact now'), true)
+  check('the context sheet offers a fork', contextSheet.actions.includes('Fork from here'), true)
+  await evaluate("document.getElementById('sheet').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))")
+  await waitForExpression("document.getElementById('sheet').hidden", 5000)
+
   // --- Long history: older messages can be paged in without losing place ----
   const historyBefore = await evaluate(`(() => {
     const messages = [...document.querySelectorAll('.msg')];

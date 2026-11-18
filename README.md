@@ -65,8 +65,9 @@ the desktop-style project grouping, the chat surface and the Host command palett
 - **Activity** — live tool cards, and the session's changed files with unified diffs for text
   files (live sessions only).
 - **Context ring** — used/window tokens draw a small progress ring around the header menu button
-  (full sentence in its tooltip/description); estimated samples are dimmed. No composer-footer
-  meter anymore.
+  (full sentence in its tooltip/description); tap it for context details, **Compact now**,
+  **Fork from here**, or a copyable usage report. Estimated samples are dimmed and 85% warns once.
+  No composer-footer meter anymore.
 - **Attachments** — camera/library/file uploads, inline images delivered to the model as real
   image content parts, and Android share-sheet text/links into a session.
 - **Background notifications (Web Push)** — approvals, questions and finished replies reach

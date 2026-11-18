@@ -103,6 +103,9 @@ rename, queue item/edit, diff, commands, command-input, plus dialogs (question/a
 - Question cards mirror the desktop composer's flow (see below), not a stacked form.
 - Cross-session pending interactions appear in a notice bar with an **Open** action and in the
   sessions inbox; a card only renders in its owning session.
+- The header context ring is tappable: it opens a context sheet with used/window, basis, remaining
+  tokens, **Compact now** (when the command exists), **Fork from here** and **Copy usage report**.
+  Crossing 85% warns once per session; the composer footer no longer carries a meter.
 - When **App lock** is on, approvals and answers also require a biometric check within the last
   2 minutes (decision lock). Reading and scrolling stay free; the overlay explains that the tap is
   being verified. A view-only device can read but its approval controls stay disabled.

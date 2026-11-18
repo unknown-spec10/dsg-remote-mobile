@@ -3281,6 +3281,45 @@
   position: relative;
 }
 
+/* Context sheet: a big reading plus a bar and actions. */
+.context-hero {
+  display: grid;
+  gap: 6px;
+  padding: 6px 14px 16px;
+}
+
+.context-hero-value {
+  font-family: var(--font-mono);
+  font-size: 34px;
+  line-height: 1.1;
+  color: var(--text);
+}
+
+.context-hero-sub {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.context-hero-track {
+  display: block;
+  height: 6px;
+  margin-top: 4px;
+  border-radius: 3px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.context-hero-fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--text-3);
+}
+
+.context-hero-fill.is-high {
+  background: var(--warn);
+}
+
 /* ---------- Prompt queue / archived banner / prompt mode ---------------- */
 .queue-strip {
   margin-bottom: 7px;

@@ -3,8 +3,8 @@ import {
   HISTORY_MAX_LIMIT,
   MAX_ATTACHMENTS,
   MAX_UPLOAD_BYTES
-} from './protocol.js?v=29';
-import { HISTORY_PAGE, MAX_TOOL_OUTPUT } from './lib/constants.js?v=29';
+} from './protocol.js?v=30';
+import { HISTORY_PAGE, MAX_TOOL_OUTPUT } from './lib/constants.js?v=30';
 import {
   fmtClock,
   fmtMsgTime,
@@ -14,10 +14,10 @@ import {
   formatElapsed,
   isoTime,
   timeAgo
-} from './lib/format.js?v=29';
-import { debugError, describeServerError, setDebugLogging } from './lib/errors.js?v=29';
-import { DECISION_GRACE_MS, decisionLockRequired } from './lib/lock.js?v=29';
-import { normalizeHistoryItem } from './model/history.js?v=29';
+} from './lib/format.js?v=30';
+import { debugError, describeServerError, setDebugLogging } from './lib/errors.js?v=30';
+import { DECISION_GRACE_MS, decisionLockRequired } from './lib/lock.js?v=30';
+import { normalizeHistoryItem } from './model/history.js?v=30';
 import {
   answerForQuestion,
   answerSummary,
@@ -44,7 +44,7 @@ import {
   questionIndex,
   questionKey,
   recommendedOptions
-} from './model/question.js?v=29';
+} from './model/question.js?v=30';
 /* ==========================================================================
    DSH Remote — mobile SPA
    Vanilla JS, zero dependencies, no build step.
@@ -401,6 +401,7 @@ import {
 
     /* Batch C3: context meter, changed-files review, command palette. */
     context: null,
+    contextWarned: null,
     changes: { sessionId: null, items: [], loading: false },
     pendingDiff: null,
     commands: { sessionId: null, available: false, items: [], reason: '', loading: false },
@@ -1748,6 +1749,7 @@ import {
       S.changes = { sessionId: session.id, items: [], loading: false };
       S.pendingDiff = null;
       S.context = null;
+      S.contextWarned = null;
       S.commands = {
         sessionId: session.id,
         available: false,
@@ -7296,6 +7298,9 @@ import {
       case 'new-session':
         buildNewSessionSheet();
         break;
+      case 'context':
+        buildContextSheet();
+        break;
       case 'model':
         buildModelSheet();
         break;
@@ -8468,6 +8473,121 @@ import {
     );
   }
 
+  function buildContextSheet() {
+    setSheetHead(
+      'Context',
+      S.session ? S.session.title || 'Session' : null
+    );
+    var body = refs.sheetBody;
+    var info = currentContextInfo();
+    if (!info) {
+      body.appendChild(
+        el('p', {
+          class: 'sheet-note',
+          text: 'Context usage is not available for this session yet.'
+        })
+      );
+      setSheetFoot(null);
+      return;
+    }
+    var hero = el('div', { class: 'context-hero' });
+    hero.appendChild(
+      el('span', { class: 'context-hero-value', text: info.pct + '%' })
+    );
+    hero.appendChild(
+      el('span', {
+        class: 'context-hero-sub',
+        text: info.used + ' of ' + info.windowSize + ' tokens'
+      })
+    );
+    var track = el('span', { class: 'context-hero-track' });
+    var fill = el('span', { class: 'context-hero-fill' });
+    if (info.pct >= 85) fill.classList.add('is-high');
+    fill.style.width = info.pct + '%';
+    track.appendChild(fill);
+    hero.appendChild(track);
+    body.appendChild(hero);
+
+    body.appendChild(
+      row({
+        icon: 'refresh',
+        title: 'Basis',
+        sub: info.estimated
+          ? 'Estimated from the transcript; the Host has no exact usage sample.'
+          : 'Reported by the Host for this session.'
+      })
+    );
+    body.appendChild(
+      row({
+        icon: 'layers',
+        title: 'Remaining',
+        trailing: el('span', {
+          class: 'row-meta',
+          text: formatTokenCount(
+            Math.max(0, info.ctx.contextWindow - info.ctx.usedTokens)
+          )
+        })
+      })
+    );
+
+    body.appendChild(el('p', { class: 'sheet-section', text: 'Actions' }));
+    var compact = null;
+    if (S.commands && Array.isArray(S.commands.items)) {
+      compact = S.commands.items.find(function (item) {
+        return item && item.name === 'compact';
+      });
+    }
+    body.appendChild(
+      row({
+        icon: 'refresh',
+        title: 'Compact now',
+        sub: compact
+          ? 'Ask the Harness to compact older history'
+          : 'The compact command is not available for this session',
+        disabled: !compact,
+        onClick: function () {
+          if (!compact) return;
+          executeCommandLine('compact', '/compact');
+        }
+      })
+    );
+    body.appendChild(
+      row({
+        icon: 'fork',
+        title: 'Fork from here',
+        sub: 'Start a new session from the latest completed turn',
+        disabled: !S.session,
+        onClick: function () {
+          startForkSession();
+        }
+      })
+    );
+    body.appendChild(
+      row({
+        icon: 'copy',
+        title: 'Copy usage report',
+        sub: 'Used, window, percentage and session title',
+        onClick: function () {
+          var report =
+            'Context ' +
+            info.used +
+            ' / ' +
+            info.windowSize +
+            ' (' +
+            info.pct +
+            '%)' +
+            (info.estimated ? ' estimated' : '') +
+            ' — ' +
+            (S.session ? S.session.title : 'session');
+          copyToClipboard(report, function () {
+            toast('Usage report copied.');
+          });
+        }
+      })
+    );
+    setSheetFoot(null);
+  }
+
   function buildMenuSheet() {
     setSheetHead(
       S.session ? S.session.title || 'Session' : 'Session',
@@ -8494,6 +8614,17 @@ import {
         onClick: function () {
           closeSheet();
           setView(S.view === 'activity' ? 'chat' : 'activity');
+        }
+      })
+    );
+
+    body.appendChild(
+      row({
+        icon: 'activity',
+        title: 'Context',
+        sub: contextSummaryText() || 'Usage unavailable for this session',
+        onClick: function () {
+          openSheet('context');
         }
       })
     );
@@ -8884,6 +9015,18 @@ import {
     refs.btnNew.addEventListener('click', function () {
       openSheet('new-session');
     });
+    if (refs.menuRing) {
+      refs.menuRing.addEventListener('click', function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        try {
+          refs.btnMenu.focus({ preventScroll: true });
+        } catch (err) {
+          /* ignore */
+        }
+        openSheet('context');
+      });
+    }
     refs.btnMenu.addEventListener('click', function () {
       openSheet('menu');
     });
@@ -10305,6 +10448,11 @@ async function enablePushNotifications() {
       return;
     }
     S.confirmFork = false;
+    startForkSession();
+  }
+
+  function startForkSession() {
+    if (!S.session) return;
     /* The fork arrives as a new session.opened: drop stale live state first. */
     stopVoice({ quiet: true, commit: true });
     S.live = null;
@@ -10541,11 +10689,8 @@ async function enablePushNotifications() {
     };
   }
 
-  function renderContextMeter() {
-    var ring = refs.menuRing;
-    if (!ring) return;
+  function currentContextInfo() {
     var ctx = S.context;
-    var button = refs.btnMenu || document.getElementById('btn-menu');
     if (
       !ctx ||
       !S.activeSessionId ||
@@ -10553,6 +10698,34 @@ async function enablePushNotifications() {
       !(ctx.contextWindow > 0) ||
       ctx.basis === 'unknown'
     ) {
+      return null;
+    }
+    var used = formatTokenCount(ctx.usedTokens);
+    var windowSize = formatTokenCount(ctx.contextWindow);
+    var estimated = ctx.basis === 'estimated';
+    var ratio = Math.max(0, Math.min(1, ctx.usedTokens / ctx.contextWindow));
+    return {
+      ctx: ctx,
+      used: used,
+      windowSize: windowSize,
+      estimated: estimated,
+      ratio: ratio,
+      pct: Math.round(ratio * 100)
+    };
+  }
+
+  function contextSummaryText() {
+    var info = currentContextInfo();
+    if (!info) return '';
+    return info.used + ' / ' + info.windowSize + ' · ' + info.pct + '%';
+  }
+
+  function renderContextMeter() {
+    var ring = refs.menuRing;
+    if (!ring) return;
+    var button = refs.btnMenu || document.getElementById('btn-menu');
+    var info = currentContextInfo();
+    if (!info) {
       ring.classList.remove('is-visible', 'is-high', 'is-estimated');
       ring.setAttribute('aria-hidden', 'true');
       if (refs.menuRingFill) refs.menuRingFill.style.strokeDashoffset = '1';
@@ -10563,11 +10736,19 @@ async function enablePushNotifications() {
       }
       return;
     }
-    var used = formatTokenCount(ctx.usedTokens);
-    var windowSize = formatTokenCount(ctx.contextWindow);
-    var estimated = ctx.basis === 'estimated';
-    var ratio = Math.max(0, Math.min(1, ctx.usedTokens / ctx.contextWindow));
-    var pct = Math.round(ratio * 100);
+    var used = info.used;
+    var windowSize = info.windowSize;
+    var estimated = info.estimated;
+    var ratio = info.ratio;
+    var pct = info.pct;
+    if (pct >= 85 && S.contextWarned !== S.activeSessionId) {
+      S.contextWarned = S.activeSessionId;
+      toast(
+        'Context is ' +
+          pct +
+          '% full — compact or fork before the next long turn.'
+      );
+    }
     var sentence =
       'Context: ' +
       used +
