@@ -128,6 +128,9 @@ try {
   assert.equal(parsedManifest.display, 'standalone')
   assert.equal(parsedManifest.start_url, '/')
   assert.ok(Array.isArray(parsedManifest.icons) && parsedManifest.icons.length >= 3, 'manifest needs at least 3 icons')
+  const shortcuts = Array.isArray(parsedManifest.shortcuts) ? parsedManifest.shortcuts : []
+  assert.equal(shortcuts.length, 2, 'manifest must expose the New session and Needs you shortcuts')
+  assert.deepEqual(shortcuts.map((item) => item.url).sort(), ['/?shortcut=new', '/?shortcut=needs'].sort())
   assert.ok(parsedManifest.icons.some((icon) => icon.purpose === 'maskable'), 'manifest needs a maskable icon')
   assert.equal(parsedManifest.share_target?.action, '/share-target')
   console.log('/manifest.webmanifest OK, icons', parsedManifest.icons.length)
