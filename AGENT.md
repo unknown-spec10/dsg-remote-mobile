@@ -90,6 +90,7 @@ node dev/push-check.mjs          # RFC 8291 vector + VAPID + encryption + endpoi
 node dev/changes-bridge-check.mjs# context/changes/command registry semantics
 node dev/spa-check.mjs           # SPA helpers, DOM ids, asset/service-worker version agreement
 node dev/question-ui-check.mjs   # question-card parity against the bundled mock (Chrome, no Host)
+node dev/composer-ui-check.mjs   # upload retry / sticky scroll against the bundled mock
 node dev/static-check.mjs        # served assets, CSP/security headers, PWA surface
 node dev/client-check.mjs        # executes client.js against a fake module loader + React shim
 node dev/desk-auth-check.mjs     # desktop pairing endpoint loopback/desk-key policy

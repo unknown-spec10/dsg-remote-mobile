@@ -59,11 +59,26 @@ rename, queue item/edit, diff, commands, command-input, plus dialogs (question/a
 ## Chat, approvals, questions
 
 - Streaming assistant text/reasoning, collapsible tool cards and step activity.
+- Streaming deltas are buffered until the next animation frame; the markdown re-parse on top of
+  that is limited to once per measured cost window (capped at 500 ms) so long code blocks do not
+  block every frame, while the final answer always renders unthrottled. See
+  `paintLiveMarkdown`/`markdown-throttle` in `mobile/app.js`.
+- The transcript follows the bottom while pinned: a `ResizeObserver` on the content and the
+  scroller re-sticks after image/tool-card growth or a keyboard resize, and only an upward user
+  scroll releases the follow state.
+- `--app-h` tracks `visualViewport.height` only while an editable is focused; it falls back to
+  `100dvh` otherwise and ignores pinch zoom. This keeps the composer above the keyboard without
+  shrinking the app when Safari reports a stale height after blur.
+- Failed attachments keep their chip and offer a retry that re-queues the same file
+  (`retryAttachment`).
 - Approval cards show bounded, secret-scrubbed context (`argsPreview`, `argsKind`, `detail.path`).
 - Question cards mirror the desktop composer's flow (see below), not a stacked form.
 - Cross-session pending interactions appear in a notice bar with an **Open** action; a card only
   renders in its owning session.
 - Queue strip supports edit/remove/steer and Queue vs Steer for the next send.
+
+Ideas from the reference chat client, and what was intentionally not adopted, are recorded in
+`docs/reference-chat-demo.md`.
 
 ## Question card (parity with the desktop composer)
 

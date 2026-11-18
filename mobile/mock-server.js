@@ -40,6 +40,8 @@ const RATE_WINDOW_MS = Number(process.env.RM_RATE_WINDOW_MS || 5 * 60 * 1000);
 const RATE_MAX = Number(process.env.RM_RATE_MAX || 5);
 const MAX_UPLOAD_BYTES = Number(process.env.RM_MAX_UPLOAD_BYTES || 32 * 1024 * 1024);
 const UPLOAD_DELAY_MS = Number(process.env.RM_UPLOAD_DELAY_MS || 0);
+const UPLOAD_FAIL_FIRST = process.env.RM_UPLOAD_FAIL_FIRST === '1';
+let uploadFailedOnce = false;
 const UPLOAD_FILE_LIMIT = 10;
 const SESSION_COOKIE = 'rm_session';
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
@@ -2544,6 +2546,12 @@ async function handleRequest(req, res) {
         ok: false,
         error: sessionId ? 'unknown-session' : 'missing-session'
       });
+      return;
+    }
+    if (UPLOAD_FAIL_FIRST && !uploadFailedOnce) {
+      uploadFailedOnce = true;
+      req.resume();
+      sendJson(res, 500, { ok: false, error: 'upload-failed' });
       return;
     }
     const declared = Number(req.headers['content-length'] || 0);

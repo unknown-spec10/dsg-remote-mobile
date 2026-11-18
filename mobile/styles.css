@@ -4132,6 +4132,14 @@ button {
   inset: -6px;
 }
 
+.attachment-retry {
+  color: var(--text-2);
+}
+
+.attachment-retry:active {
+  background: var(--surface-2);
+}
+
 .attachment-remove .icon {
   width: 15px;
   height: 15px;

@@ -1079,15 +1079,43 @@
   function syncViewportHeight() {
     var vv = window.visualViewport;
     if (!vv) return;
-    var apply = function () {
-      document.documentElement.style.setProperty(
-        '--app-h',
-        Math.round(vv.height) + 'px'
+    var root = document.documentElement;
+    var frame = 0;
+    var editableFocused = function () {
+      var active = document.activeElement;
+      return !!(
+        active &&
+        active.matches &&
+        active.matches('textarea, input:not([type="file"]), [contenteditable="true"]')
       );
     };
-    vv.addEventListener('resize', apply);
-    vv.addEventListener('scroll', apply);
-    apply();
+    var apply = function () {
+      /* Pinch zoom belongs to the browser; resizing the app would fight it. */
+      if (typeof vv.scale === 'number' && vv.scale !== 1) return;
+      if (!editableFocused()) {
+        /* Fall back to 100dvh: Safari can still report a stale keyboard-shrunk
+           height for a moment after blur. */
+        root.style.removeProperty('--app-h');
+        return;
+      }
+      root.style.setProperty('--app-h', Math.round(vv.height) + 'px');
+      if (S.view === 'chat' && S.pinned) scrollToBottom(false);
+    };
+    var schedule = function () {
+      /* Track the keyboard animation now, then recalibrate next frame for
+         Safari's delayed viewport reading. */
+      apply();
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(apply);
+    };
+    vv.addEventListener('resize', schedule);
+    vv.addEventListener('scroll', schedule);
+    document.addEventListener('focusin', schedule);
+    document.addEventListener('focusout', function () {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(apply);
+    });
+    schedule();
   }
 
   async function fetchState() {
@@ -2039,6 +2067,10 @@
     if (!item) return;
     item.streaming = false;
     S.live = null;
+    clearTimeout(item._mdTimer);
+    clearTimeout(item._reasonTimer);
+    item._mdTimer = 0;
+    item._reasonTimer = 0;
     if (item.node) item.node.classList.remove('is-streaming');
     if (item.mdEl) item.mdEl.replaceChildren(renderMarkdown(item.text || ''));
     if (item.reasonItem) item.reasonItem.hidden = !item.reasoning;
@@ -2048,6 +2080,11 @@
   }
 
   var liveFrame = 0;
+  /* Markdown parsing is the expensive part of a streaming paint. Re-render at
+     most once per measured cost window (a page from the reference chat client)
+     so long code blocks do not block every animation frame; the plain text
+     still arrives at frame rate and the final render always runs on end. */
+  var MARKDOWN_PAINT_MAX_DELAY = 500;
 
   function schedulePaintLive() {
     if (liveFrame) return;
@@ -2057,27 +2094,63 @@
     });
   }
 
+  function nowMs() {
+    return typeof performance !== 'undefined' && performance.now
+      ? performance.now()
+      : Date.now();
+  }
+
+  function paintLiveMarkdown(item, element, text, dirtyKey, nextKey, timerKey, cursor) {
+    if (!element || !item[dirtyKey]) return;
+    var now = nowMs();
+    var wait = (item[nextKey] || 0) - now;
+    if (wait > 0) {
+      if (!item[timerKey]) {
+        item[timerKey] = setTimeout(function () {
+          item[timerKey] = 0;
+          schedulePaintLive();
+        }, Math.ceil(wait));
+      }
+      return;
+    }
+    var started = nowMs();
+    element.replaceChildren(
+      cursor ? renderMarkdown(text, { cursor: true }) : renderMarkdown(text)
+    );
+    var cost = nowMs() - started;
+    item[dirtyKey] = false;
+    item[nextKey] = nowMs() + Math.min(MARKDOWN_PAINT_MAX_DELAY, Math.max(0, cost) * 2);
+  }
+
   function paintLive() {
     var item = S.live;
     if (!item || !item.node) return;
     if (item.reasonItem) {
       if (item.reasoning) {
         item.reasonItem.hidden = false;
-        if (item._reasonDirty && item.reasonBody) {
-          item.reasonBody.replaceChildren(renderMarkdown(item.reasoning));
-          item._reasonDirty = false;
-        }
+        paintLiveMarkdown(
+          item,
+          item.reasonBody,
+          item.reasoning,
+          '_reasonDirty',
+          '_reasonNextAt',
+          '_reasonTimer',
+          false
+        );
         if (!item.text) item.reasonItem.open = true;
       } else {
         item.reasonItem.hidden = true;
       }
     }
-    if (item._textDirty && item.mdEl) {
-      item.mdEl.replaceChildren(
-        renderMarkdown(item.text || '', { cursor: true })
-      );
-      item._textDirty = false;
-    }
+    paintLiveMarkdown(
+      item,
+      item.mdEl,
+      item.text || '',
+      '_textDirty',
+      '_mdNextAt',
+      '_mdTimer',
+      true
+    );
     if (S.pinned) scrollToBottom(false);
   }
 
@@ -5956,7 +6029,24 @@
       remove.addEventListener('click', function () {
         removeAttachment(entry);
       });
-      chip.append(glyph, info, remove);
+      var retry = null;
+      if (entry.status === 'error' && entry.size <= MAX_UPLOAD_BYTES) {
+        retry = el('button', {
+          class: 'attachment-remove attachment-retry',
+          attrs: {
+            type: 'button',
+            'aria-label': 'Retry upload for ' + entry.name,
+            title: 'Retry upload'
+          }
+        });
+        retry.appendChild(icon('refresh'));
+        retry.addEventListener('click', function () {
+          retryAttachment(entry);
+        });
+      }
+      chip.append(glyph, info);
+      if (retry) chip.appendChild(retry);
+      chip.appendChild(remove);
       entry.node = chip;
       tray.appendChild(chip);
       updateAttachmentMeta(entry);
@@ -5990,6 +6080,20 @@
     renderAttachments();
     updateSendState();
     renderComposerMeta();
+  }
+
+  /** Retry a failed upload in place, keeping the same attachment chip. */
+  function retryAttachment(entry) {
+    if (!entry || S.uploads.indexOf(entry) === -1) return;
+    if (entry.size > MAX_UPLOAD_BYTES) return;
+    entry.status = 'queued';
+    entry.progress = 0;
+    entry.error = '';
+    entry.result = null;
+    renderAttachments();
+    updateSendState();
+    renderComposerMeta();
+    pumpUploadQueue();
   }
 
   function clearAttachments() {
@@ -6693,6 +6797,22 @@
       },
       { passive: true }
     );
+    /* Content that grows after the last delta (images decoding, a tool card
+       expanding, the keyboard resizing the viewport) must still follow the
+       bottom while the reader is pinned there. */
+    if (typeof ResizeObserver === 'function') {
+      var follow = function () {
+        if (S.view !== 'chat' || !S.pinned) return;
+        scrollToBottom(false);
+      };
+      var observer = new ResizeObserver(follow);
+      observer.observe(refs.messages);
+      observer.observe(refs.chatScroll);
+      S.chatObserver = observer;
+    }
+    window.addEventListener('resize', function () {
+      if (S.view === 'chat' && S.pinned) scrollToBottom(false);
+    });
   }
 
   /* Long-press on a chat message opens copy / quote actions. Text nodes inside
@@ -6756,13 +6876,18 @@
 
   function onChatScroll() {
     var node = refs.chatScroll;
+    var previous =
+      typeof S.lastScrollTop === 'number' ? S.lastScrollTop : node.scrollTop;
     var distance = node.scrollHeight - node.scrollTop - node.clientHeight;
-    var pinned = distance < 72;
-    if (pinned && !S.pinned) {
-      /* re-pinned: nothing special beyond clearing unread */
+    if (distance < 72) {
+      S.pinned = true;
+      S.unreadBelow = false;
+    } else if (node.scrollTop < previous - 1) {
+      /* Only an upward gesture releases the follow state: reflow or content
+         growth must not silently unpin a reader who sits at the bottom. */
+      S.pinned = false;
     }
-    S.pinned = pinned;
-    if (pinned) S.unreadBelow = false;
+    S.lastScrollTop = node.scrollTop;
     updateJump();
   }
 
@@ -6778,6 +6903,7 @@
     }
     S.pinned = true;
     S.unreadBelow = false;
+    S.lastScrollTop = node.scrollTop;
     updateJump();
   }
 

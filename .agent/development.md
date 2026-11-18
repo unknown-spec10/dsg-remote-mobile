@@ -22,6 +22,7 @@ Run from the repository root. These must stay green before any commit.
 | `node dev/changes-bridge-check.mjs` | context meter, changed files/diffs, command registry union + hidden set, workspace mapping |
 | `node dev/spa-check.mjs` | undefined SPA helpers, cached DOM ids, `?v=` refs vs SW `CACHE`/`PRECACHE` |
 | `node dev/question-ui-check.mjs` | headless Chrome against the bundled mock (no Host): question-card parity — pager, numbering, recommended badge/preselect, single-select custom rules, per-question skip, batch validation with `aria-invalid`/live-region/focus behavior, dismiss (`question.cancel`), plan-review intent |
+| `node dev/composer-ui-check.mjs` | headless Chrome against the bundled mock (no Host): failed-upload retry, sent attachment rendering, sticky-bottom follow and jump-to-latest (`RM_UPLOAD_FAIL_FIRST` makes the mock fail the first upload) |
 | `node dev/static-check.mjs` | served shell/assets, content types, `no-store`, CSP/security headers, PWA surface, share target |
 | `node dev/client-check.mjs` | executes the client bundle against a fake module loader + React shim, asserts slot registrations |
 | `node dev/desk-auth-check.mjs` | desktop pairing endpoint loopback/desk-key policy and same-origin route |
