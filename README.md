@@ -30,7 +30,8 @@ the desktop-style project grouping, the chat surface and the Host command palett
 
 ## What you get
 
-- **Real-time chat** — token streaming, markdown, syntax-highlighted code, stop and steer.
+- **Real-time chat** — token streaming, markdown, syntax-highlighted code, stop and steer,
+  slash-command autocomplete, camera/file attachments, and edit-in-composer.
 - **Sessions** — list, open, create (with an agent preset, a project shortcut and an optional
   working directory), rename, fork, pin/unpin and archive/unarchive. The list is grouped by
   registered project workspace exactly like the desktop sidebar (collapsible project sections,

@@ -3,8 +3,8 @@ import {
   HISTORY_MAX_LIMIT,
   MAX_ATTACHMENTS,
   MAX_UPLOAD_BYTES
-} from './protocol.js?v=32';
-import { HISTORY_PAGE, MAX_TOOL_OUTPUT } from './lib/constants.js?v=32';
+} from './protocol.js?v=33';
+import { HISTORY_PAGE, MAX_TOOL_OUTPUT } from './lib/constants.js?v=33';
 import {
   fmtClock,
   fmtMsgTime,
@@ -14,11 +14,11 @@ import {
   formatElapsed,
   isoTime,
   timeAgo
-} from './lib/format.js?v=32';
-import { awayHeadline, summarizeAway } from './lib/away.js?v=32';
-import { debugError, describeServerError, setDebugLogging } from './lib/errors.js?v=32';
-import { DECISION_GRACE_MS, decisionLockRequired } from './lib/lock.js?v=32';
-import { normalizeHistoryItem } from './model/history.js?v=32';
+} from './lib/format.js?v=33';
+import { awayHeadline, summarizeAway } from './lib/away.js?v=33';
+import { debugError, describeServerError, setDebugLogging } from './lib/errors.js?v=33';
+import { DECISION_GRACE_MS, decisionLockRequired } from './lib/lock.js?v=33';
+import { normalizeHistoryItem } from './model/history.js?v=33';
 import {
   answerForQuestion,
   answerSummary,
@@ -45,7 +45,7 @@ import {
   questionIndex,
   questionKey,
   recommendedOptions
-} from './model/question.js?v=32';
+} from './model/question.js?v=33';
 /* ==========================================================================
    DSH Remote — mobile SPA
    Vanilla JS, zero dependencies, no build step.
@@ -408,6 +408,9 @@ import {
     commands: { sessionId: null, available: false, items: [], reason: '', loading: false },
     commandsLoadTimer: null,
     commandConfirmName: '',
+    commandSuggestIndex: 0,
+    commandSuggestItems: [],
+    commandSuggestTimer: 0,
     commandPending: '',
     commandDraft: '',
     commandInputItem: null,
@@ -563,6 +566,7 @@ import {
       'activity-list',
       'activity-live',
       'composer-input',
+      'command-suggest',
       'btn-stop',
       'btn-mic',
       'btn-send',
@@ -2013,6 +2017,7 @@ import {
     /* Rebuild through buildSheet(): it clears the body first, so the loading
        spinner can never survive under the loaded rows. */
     if (S.sheet === 'commands') buildSheet();
+    updateCommandSuggestions();
   }
 
   function onCommandResult(frame) {
@@ -6702,7 +6707,132 @@ import {
     updateSendState();
   }
 
+  function closeCommandSuggestions() {
+    S.commandSuggestItems = [];
+    S.commandSuggestIndex = 0;
+    if (!refs.commandSuggest) return;
+    refs.commandSuggest.hidden = true;
+    refs.commandSuggest.replaceChildren();
+  }
+
+  function ensureCommandsForSuggest() {
+    if (!S.session || S.conn !== 'online') return;
+    if (S.commands.loading) return;
+    if (S.commands.sessionId === S.session.id && S.commands.items.length) return;
+    S.commands = {
+      sessionId: S.session.id,
+      available: false,
+      items: [],
+      reason: '',
+      loading: true
+    };
+    if (!sendFrame({ type: 'commands.list', sessionId: S.session.id })) {
+      S.commands.loading = false;
+      return;
+    }
+    clearTimeout(S.commandSuggestTimer);
+    S.commandSuggestTimer = setTimeout(function () {
+      if (S.commands.loading) {
+        S.commands.loading = false;
+        updateCommandSuggestions();
+      }
+    }, 10000);
+  }
+
+  function chooseCommandSuggestion(item) {
+    if (!item || !item.name) return;
+    closeCommandSuggestions();
+    refs.composerInput.value = '';
+    autosizeComposer();
+    updateSendState();
+    if (item.hint) {
+      S.commandInputItem = item;
+      S.commandDraft = '';
+      openSheet('command-input');
+      return;
+    }
+    executeCommandLine(item.name, '/' + item.name);
+  }
+
+  function updateCommandSuggestions() {
+    if (!refs.commandSuggest || !refs.composerInput) return;
+    var value = refs.composerInput.value;
+    var match = /^\/([a-z0-9_-]*)$/i.exec(value);
+    if (!match || !S.activeSessionId || S.phase !== 'app') {
+      closeCommandSuggestions();
+      return;
+    }
+    ensureCommandsForSuggest();
+    var query = match[1].toLowerCase();
+    var items = (S.commands.items || []).filter(function (item) {
+      return (
+        item &&
+        typeof item.name === 'string' &&
+        item.name.toLowerCase().indexOf(query) === 0
+      );
+    });
+    items = items.slice(0, 6);
+    if (!items.length) {
+      closeCommandSuggestions();
+      return;
+    }
+    S.commandSuggestItems = items;
+    if (S.commandSuggestIndex >= items.length) S.commandSuggestIndex = 0;
+    var list = el('div', { class: 'command-suggest-list' });
+    items.forEach(function (item, index) {
+      var option = el('button', {
+        class:
+          'command-suggest-item' +
+          (index === S.commandSuggestIndex ? ' is-active' : ''),
+        attrs: {
+          type: 'button',
+          role: 'option',
+          'aria-selected': index === S.commandSuggestIndex ? 'true' : 'false'
+        }
+      });
+      option.appendChild(
+        el('span', { class: 'command-suggest-name', text: '/' + item.name })
+      );
+      option.appendChild(
+        el('span', {
+          class: 'command-suggest-desc',
+          text: item.description ? String(item.description) : 'Run command'
+        })
+      );
+      option.addEventListener('mousedown', function (event) {
+        event.preventDefault();
+      });
+      option.addEventListener('click', function () {
+        chooseCommandSuggestion(item);
+      });
+      list.appendChild(option);
+    });
+    refs.commandSuggest.replaceChildren(list);
+    refs.commandSuggest.hidden = false;
+  }
+
   function onComposerKeydown(event) {
+    if (S.commandSuggestItems.length) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        var delta = event.key === 'ArrowDown' ? 1 : -1;
+        S.commandSuggestIndex =
+          (S.commandSuggestIndex + delta + S.commandSuggestItems.length) %
+          S.commandSuggestItems.length;
+        updateCommandSuggestions();
+        return;
+      }
+      if (event.key === 'Enter' || event.key === 'Tab') {
+        event.preventDefault();
+        chooseCommandSuggestion(S.commandSuggestItems[S.commandSuggestIndex]);
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeCommandSuggestions();
+        return;
+      }
+    }
     if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
     var finePointer = false;
     try {
@@ -8278,6 +8408,18 @@ import {
         }
       })
     );
+    if (item.kind === 'user' && text) {
+      body.appendChild(
+        row({
+          icon: 'compose',
+          title: 'Edit in composer',
+          sub: 'Load this text for changes; sending adds a new message',
+          onClick: function () {
+            editMessageInComposer(item);
+          }
+        })
+      );
+    }
 
     /* Forking is Host-supported and the closest equivalent to branching an
        answer: the copy opens at this message and can be prompted differently. */
@@ -8301,6 +8443,23 @@ import {
     setSheetFoot(
       el('span', { text: 'Long-press any message for these actions.' })
     );
+  }
+
+  function editMessageInComposer(item) {
+    var text = typeof item.text === 'string' ? item.text : '';
+    if (!text) return;
+    refs.composerInput.value = text;
+    closeSheet();
+    autosizeComposer();
+    updateSendState();
+    updateCommandSuggestions();
+    try {
+      refs.composerInput.focus({ preventScroll: true });
+      var end = refs.composerInput.value.length;
+      refs.composerInput.setSelectionRange(end, end);
+    } catch (err) {
+      /* ignore */
+    }
   }
 
   function quoteMessage(item) {
@@ -9193,7 +9352,10 @@ import {
     refs.btnStop.addEventListener('click', stopGeneration);
     refs.attachBtn.addEventListener('click', onAttachClick);
     refs.attachInput.addEventListener('change', onAttachFilesPicked);
-    refs.composerInput.addEventListener('input', autosizeComposer);
+    refs.composerInput.addEventListener('input', function () {
+      autosizeComposer();
+      updateCommandSuggestions();
+    });
     refs.composerInput.addEventListener('keydown', onComposerKeydown);
     refs.composerInput.addEventListener('paste', onComposerPaste);
     bindComposerDrop();

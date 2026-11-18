@@ -67,7 +67,12 @@ rename, queue item/edit, diff, commands, command-input, plus dialogs (question/a
 
 - Streaming assistant text/reasoning, tool cards nested inside the turn's thinking block, and step activity.
 - Composer drafts are per session (text only, memory only): switching sessions clears the box,
-  switching back restores that session's text; a successful send deletes it. Attachments stay
+  switching back restores that session's text; a successful send deletes it.
+- Typing `/` opens an inline command palette (arrow keys/Tab/Enter, Escape closes) fed by the
+  session's `commands.list`; a hint opens the argument sheet, otherwise the command runs.
+- A user message's action sheet offers **Edit in composer**: it loads the text for changes (the
+  original row stays; sending adds a new message). Attachments already support camera/photos/files
+  and queued messages can be edited, steered or removed. Attachments stay
   session-bound and are cleared on switch because uploads are tied to the active session.
 - A prompt whose websocket write fails, or that the Host rejects (the server echoes the frame's
   `requestId` on `error`), stays in the transcript as a failed bubble with **Retry** / **Discard**

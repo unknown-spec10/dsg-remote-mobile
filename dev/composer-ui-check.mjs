@@ -587,6 +587,8 @@ try {
     return rows.some((row) => row.querySelector('.row-title')?.textContent === 'Branch from here');
   })()`)
   check('message actions offer branch from here', branchRow, true)
+  const editRow = await evaluate(`[...document.querySelectorAll('#sheet-body .row-title')].some((node) => node.textContent === 'Edit in composer')`)
+  check('message actions offer edit in composer', editRow, true)
 
   await evaluate(`(() => {
     const rows = [...document.querySelectorAll('#sheet-body .row')];
@@ -743,6 +745,33 @@ try {
   } else {
     check('the browser allows a visibility override for the away test', false, true)
   }
+
+  // --- Slash-command autocomplete -------------------------------------------
+  await evaluate(`(() => {
+    const input = document.getElementById('composer-input');
+    input.value = '/';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`)
+  await waitForExpression("!!document.querySelector('.command-suggest-item')", 10000)
+  const suggest = await evaluate(`(() => {
+    const list = [...document.querySelectorAll('.command-suggest-item')];
+    return {
+      names: list.map((node) => node.querySelector('.command-suggest-name')?.textContent || ''),
+      visible: !!document.getElementById('command-suggest') && !document.getElementById('command-suggest').hidden,
+      active: document.querySelectorAll('.command-suggest-item.is-active').length,
+    };
+  })()`)
+  check('typing / opens command suggestions', suggest.visible, true)
+  check('command suggestions include /compact', suggest.names.includes('/compact'), true)
+  check('one suggestion is highlighted', suggest.active, 1)
+  await evaluate("document.getElementById('composer-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))")
+  const suggestClosed = await evaluate("document.getElementById('command-suggest').hidden")
+  check('Escape closes command suggestions', suggestClosed, true)
+  await evaluate(`(() => {
+    const input = document.getElementById('composer-input');
+    input.value = '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`)
 
   if (failures.length) {
     console.log(`FAIL composer UI (${failures.length} of ${checks}):\n- ${failures.join('\n- ')}`)

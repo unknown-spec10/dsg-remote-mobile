@@ -3281,6 +3281,60 @@
   position: relative;
 }
 
+/* Slash-command autocomplete above the composer. */
+.composer-shell {
+  position: relative;
+}
+
+.command-suggest {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: calc(100% + 8px);
+  z-index: 30;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
+}
+
+.command-suggest-list {
+  display: grid;
+  gap: 2px;
+}
+
+.command-suggest-item {
+  display: grid;
+  gap: 1px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.command-suggest-item.is-active,
+.command-suggest-item:hover {
+  background: var(--surface-2);
+}
+
+.command-suggest-name {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text);
+}
+
+.command-suggest-desc {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-3);
+}
+
 /* "While you were away" recap bar above the transcript. */
 .away-recap {
   display: flex;

@@ -1,6 +1,6 @@
 // Durable transcript rows -> SPA items. Pure: no DOM and no app state.
-import { MAX_TOOL_OUTPUT } from '../lib/constants.js?v=32';
-import { normalizeQuestions, newQuestionDraft, parseQuestionOutput } from './question.js?v=32';
+import { MAX_TOOL_OUTPUT } from '../lib/constants.js?v=33';
+import { normalizeQuestions, newQuestionDraft, parseQuestionOutput } from './question.js?v=33';
 
 export function normalizeHistoryItem(raw) {
   if (!raw || typeof raw !== 'object') return null;

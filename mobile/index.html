@@ -18,10 +18,10 @@
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <!-- Theme resolution lives in app.js: the Host serves a strict
        script-src 'self' CSP, so this page intentionally carries no inline script. -->
-  <link rel="stylesheet" href="/styles/tokens.css?v=32">
-  <link rel="stylesheet" href="/styles/base.css?v=32">
-  <link rel="stylesheet" href="/styles/components.css?v=32">
-  <link rel="stylesheet" href="/styles/overrides.css?v=32">
+  <link rel="stylesheet" href="/styles/tokens.css?v=33">
+  <link rel="stylesheet" href="/styles/base.css?v=33">
+  <link rel="stylesheet" href="/styles/components.css?v=33">
+  <link rel="stylesheet" href="/styles/overrides.css?v=33">
 </head>
 <body>
   <!-- Icon sprite: kept inline so the SPA stays a single network round-trip and
@@ -307,6 +307,7 @@
           <span class="archived-banner-text">Archived session — unarchive to continue</span>
           <button class="archived-banner-action" id="btn-unarchive" type="button">Unarchive</button>
         </div>
+        <div class="command-suggest" id="command-suggest" role="listbox" aria-label="Command suggestions" hidden></div>
         <div class="composer-box">
           <textarea class="composer-input" id="composer-input" rows="1" maxlength="8000" placeholder="Message…"
                     aria-label="Message" enterkeyhint="send" autocapitalize="sentences" spellcheck="true"></textarea>
@@ -370,7 +371,7 @@
 
   <noscript><p class="noscript">DSH Remote needs JavaScript enabled.</p></noscript>
   <div id="sr-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="/app.js?v=32" defer></script>
+  <script type="module" src="/app.js?v=33" defer></script>
 </body>
 </html>
 
