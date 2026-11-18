@@ -81,9 +81,9 @@ rename, queue item/edit, diff, commands, command-input, plus dialogs (question/a
   block every frame, while the final answer always renders unthrottled. See
   `paintLiveMarkdown`/`markdown-throttle` in `mobile/app.js`.
 - The reasoning block is a live timeline step: a pulsing dot, a shimmering `Thinking · Ns` title
-  with a one-second clock, then `Thought for N seconds`. It stays open by default; only a manual
-  collapse hides it. Tool calls for the turn are appended inside it (the card is a step of the
-  block, not a separate transcript row), and a tool-only assistant block titles itself "Steps".
+  with a one-second clock, then `Thought for N seconds`. It opens while reasoning is active and
+  folds when the answer starts (a manual toggle wins). Tool calls for the turn are appended inside
+  it and are hidden with the block; a tool-only assistant block titles itself "Steps".
   Running tool cards shimmer their `Running` label and show a one-second elapsed timer; the
   finished card switches to the Host's duration. The per-second tick only runs while the session
   runs.

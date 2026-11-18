@@ -370,7 +370,7 @@ try {
   })()`)
   check('thinking timeline reports its duration', /^Thought for \d+ seconds?$/.test(thought.title), true)
   check('thinking timeline stops shimmering', thought.shimmer, false)
-  check('thinking timeline stays open once the answer starts', thought.open, true)
+  check('thinking timeline collapses once the answer starts', thought.open, false)
 
   // --- A running tool shows a live, shimmering elapsed timer ----------------
   await waitForExpression("!!document.querySelector('.tool-status.is-running')", 20000)
@@ -396,6 +396,20 @@ try {
   check('running command is nested in the thinking block', toolTree.nested, true)
   check('running command lives inside the reasoning container', toolTree.inThinking, true)
   check('running command is not a top-level card', toolTree.topLevel, 0)
+  const nestedReveal = await evaluate(`(() => {
+    const status = document.querySelector('.tool-status.is-running');
+    const card = status ? status.closest('.tool') : null;
+    const details = card ? card.closest('details') : null;
+    const closedHidden = !!details && !details.open;
+    if (details) details.querySelector('summary').click();
+    return {
+      closedHidden,
+      openAfter: !!details && details.open,
+      visibleAfter: !!card && card.getClientRects().length > 0,
+    };
+  })()`)
+  check('nested command is hidden while thinking is closed', nestedReveal.closedHidden, true)
+  check('opening thinking reveals the nested command', nestedReveal.openAfter && nestedReveal.visibleAfter, true)
   await shot('tool-running.png')
 
   const labels = []

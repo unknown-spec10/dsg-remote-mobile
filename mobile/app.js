@@ -2117,6 +2117,7 @@ import {
     endReasoningClock(item);
     refreshReasoningHeader(item);
     updateAssistantStepState(item);
+    if (item.reasonItem && !item.reasonUserToggled) item.reasonItem.open = false;
     if (item.node) item.node.classList.remove('is-streaming');
     if (item.mdEl) item.mdEl.replaceChildren(renderMarkdown(item.text || ''));
     if (item.reasonBody && item.reasoning) {
@@ -2174,7 +2175,9 @@ import {
     } else {
       refreshReasoningHeader(item);
     }
-    if (!item.reasonUserToggled) item.reasonItem.open = true;
+    /* Default closed: only an in-progress reasoning block opens itself, and a
+       manual toggle is always preserved. */
+    if (!item.reasonUserToggled && !reasoningActive(item)) item.reasonItem.open = false;
   }
 
   /** The assistant message the next tool call belongs to, if any. */
@@ -2247,10 +2250,11 @@ import {
   function paintLive() {
     var item = S.live;
     if (!item || !item.node) return;
-    /* The answer has started: stop the thinking clock but leave the block
-       open. Collapsing is the reader's choice, never automatic. */
+    /* The answer has started: stop the thinking clock and fold the block
+       (including its nested tool steps) unless the reader opened it. */
     if (item.text && item.reasoning && !item.reasoningEndedAt) {
       endReasoningClock(item);
+      if (!item.reasonUserToggled) item.reasonItem.open = false;
     }
     if (item.reasonItem) {
       if (item.reasoning) {
@@ -2265,7 +2269,9 @@ import {
           '_reasonTimer',
           false
         );
-        if (!item.reasonUserToggled) item.reasonItem.open = true;
+        if (!item.text && !item.reasoningEndedAt && !item.reasonUserToggled) {
+          item.reasonItem.open = true;
+        }
       } else {
         updateAssistantStepState(item);
       }
