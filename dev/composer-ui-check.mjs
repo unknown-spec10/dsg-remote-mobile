@@ -100,6 +100,7 @@ const mock = spawn(process.execPath, [MOCK], {
     HOST: '127.0.0.1',
     RM_PIN: PIN,
     RM_UPLOAD_FAIL_FIRST: '1',
+    RM_LONG_HISTORY: '1',
   },
   stdio: 'ignore',
 })
@@ -152,6 +153,38 @@ try {
   await send('Page.navigate', { url: `${BASE}/` }, sessionId)
   await waitForExpression("document.getElementById('composer-input') && document.getElementById('pairing').hidden")
   await sleep(600)
+
+  // --- Long history: older messages can be paged in without losing place ----
+  const historyBefore = await evaluate(`(() => {
+    const messages = [...document.querySelectorAll('.msg')];
+    const first = messages[0];
+    return {
+      button: !!document.getElementById('history-more'),
+      count: messages.length,
+      anchorId: first && first.__rmItem ? first.__rmItem.id : null,
+      anchorTop: first ? first.getBoundingClientRect().top : null,
+    };
+  })()`)
+  check('long history offers older messages', historyBefore.button, true)
+  await evaluate("document.getElementById('history-more').click()")
+  await waitForExpression(`document.querySelectorAll('.msg').length > ${historyBefore.count}`, 15000)
+  await sleep(300)
+  const historyAfter = await evaluate(`(() => {
+    const messages = [...document.querySelectorAll('.msg')];
+    const anchor = messages.find((node) => node.__rmItem && node.__rmItem.id === ${JSON.stringify(historyBefore.anchorId)});
+    return {
+      count: messages.length,
+      anchorTop: anchor ? anchor.getBoundingClientRect().top : null,
+      button: !!document.getElementById('history-more'),
+    };
+  })()`)
+  check('loading earlier adds messages', historyAfter.count > historyBefore.count, true)
+  check(
+    'loading earlier keeps the reading position',
+    Math.abs(historyAfter.anchorTop - historyBefore.anchorTop) <= 4,
+    true
+  )
+  check('the button hides once history is exhausted', historyAfter.button, false)
 
   // --- A failed upload keeps the file with an inline retry -------------------
   await evaluate(`(() => {
@@ -312,6 +345,198 @@ try {
   })()`)
   check('tool timer stops when the call ends', toolDone.elapsedGone, true)
   check('finished tool shows its duration', toolDone.duration, '812ms')
+
+  // --- Drafts stay with their session across switches -----------------------
+  const firstTitle = await evaluate("document.getElementById('session-title').textContent")
+  await evaluate(`(() => {
+    const input = document.getElementById('composer-input');
+    input.value = 'draft for the first session';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`)
+  await evaluate("document.getElementById('btn-sessions').click()")
+  await waitForExpression("!document.getElementById('sheet').hidden", 5000)
+  const otherTitle = await evaluate(`(() => {
+    const active = document.getElementById('session-title').textContent;
+    const row = [...document.querySelectorAll('#sheet-body .row')].find((candidate) => {
+      const title = candidate.querySelector('.row-title')?.textContent || '';
+      return title && title !== active && candidate.hasAttribute('data-search') && !candidate.classList.contains('is-archived');
+    });
+    return row ? row.querySelector('.row-title').textContent : null;
+  })()`)
+  check('draft test finds a second session', !!otherTitle, true)
+  await evaluate(`(() => {
+    const target = ${JSON.stringify(otherTitle)};
+    [...document.querySelectorAll('#sheet-body .row')]
+      .find((row) => row.hasAttribute('data-search') && row.querySelector('.row-title')?.textContent === target)
+      .click();
+  })()`)
+  await waitForExpression(
+    `document.getElementById('session-title').textContent === ${JSON.stringify(otherTitle)}`,
+    15000
+  )
+  const cleared = await evaluate("document.getElementById('composer-input').value")
+  check('switching sessions clears the composer', cleared, '')
+  await evaluate(`(() => {
+    const input = document.getElementById('composer-input');
+    input.value = 'draft for the second session';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`)
+  await evaluate("document.getElementById('btn-sessions').click()")
+  await waitForExpression("!document.getElementById('sheet').hidden", 5000)
+  await evaluate(`(() => {
+    const target = ${JSON.stringify(firstTitle)};
+    [...document.querySelectorAll('#sheet-body .row')]
+      .find((row) => row.hasAttribute('data-search') && row.querySelector('.row-title')?.textContent === target)
+      .click();
+  })()`)
+  await waitForExpression(
+    `document.getElementById('session-title').textContent === ${JSON.stringify(firstTitle)}`,
+    15000
+  )
+  const restored = await evaluate("document.getElementById('composer-input').value")
+  check('switching back restores the first draft', restored, 'draft for the first session')
+  await evaluate("document.getElementById('btn-sessions').click()")
+  await waitForExpression("!document.getElementById('sheet').hidden", 5000)
+  await evaluate(`(() => {
+    const target = ${JSON.stringify(otherTitle)};
+    [...document.querySelectorAll('#sheet-body .row')]
+      .find((row) => row.querySelector('.row-title')?.textContent === target)
+      .click();
+  })()`)
+  await waitForExpression(
+    `document.getElementById('session-title').textContent === ${JSON.stringify(otherTitle)}`,
+    15000
+  )
+  const restoredOther = await evaluate("document.getElementById('composer-input').value")
+  check('the second draft is still its own', restoredOther, 'draft for the second session')
+
+  // --- Branch from a message: fork at that sequence and open the copy --------
+  await waitForExpression("document.getElementById('composer-note').textContent === 'Ready'", 30000)
+  const branch = await evaluate(`(() => {
+    const node = [...document.querySelectorAll('.msg-user')].find((candidate) => /^seq:\\d+$/.test(candidate.__rmItem?.id || ''));
+    if (!node) return null;
+    node.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    return { id: node.__rmItem.id, seq: Number(node.__rmItem.id.slice(4)) };
+  })()`)
+  check('a durable message exposes its sequence', !!branch, true)
+  await waitForExpression("!document.getElementById('sheet').hidden", 5000)
+  const branchRow = await evaluate(`(() => {
+    const rows = [...document.querySelectorAll('#sheet-body .row')];
+    return rows.some((row) => row.querySelector('.row-title')?.textContent === 'Branch from here');
+  })()`)
+  check('message actions offer branch from here', branchRow, true)
+
+  await evaluate(`(() => {
+    const rows = [...document.querySelectorAll('#sheet-body .row')];
+    rows.find((row) => row.querySelector('.row-title')?.textContent === 'Branch from here').click();
+  })()`)
+  await sleep(150)
+  const branchConfirm = await evaluate(`(() => {
+    const rows = [...document.querySelectorAll('#sheet-body .row')];
+    return rows.some((row) => (row.querySelector('.row-title')?.textContent || '').includes('tap to confirm'));
+  })()`)
+  check('branch asks for a second tap', branchConfirm, true)
+
+  await evaluate(`(() => {
+    const rows = [...document.querySelectorAll('#sheet-body .row')];
+    rows.find((row) => (row.querySelector('.row-title')?.textContent || '').includes('tap to confirm')).click();
+  })()`)
+  await waitForExpression(
+    `document.getElementById('session-title').textContent.includes('(fork@${branch.seq})')`,
+    15000
+  )
+  await waitForExpression("document.getElementById('sheet').hidden", 5000)
+  const branched = await evaluate(`({
+    title: document.getElementById('session-title').textContent,
+    sheetClosed: document.getElementById('sheet').hidden,
+  })`)
+  check('branch opens the fork at that message', branched.title.includes(`(fork@${branch.seq})`), true)
+  check('branch closes the action sheet', branched.sheetClosed, true)
+
+  // --- A Host-rejected prompt stays in place with a retry -------------------
+  await waitForExpression("document.getElementById('composer-note').textContent === 'Ready'", 30000)
+  await evaluate(`(() => {
+    const input = document.getElementById('composer-input');
+    input.value = 'reject once';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    document.getElementById('btn-send').click();
+  })()`)
+  await waitForExpression("!!document.querySelector('.msg-user.is-failed')", 15000)
+  const rejected = await evaluate(`(() => {
+    const node = document.querySelector('.msg-user.is-failed');
+    return {
+      text: node.querySelector('.bubble-text')?.textContent,
+      reason: node.querySelector('.msg-failed-text')?.textContent,
+      actions: [...node.querySelectorAll('.msg-failed-action')].map((button) => button.textContent),
+    };
+  })()`)
+  check('rejected prompt keeps its text', rejected.text, 'reject once')
+  check('rejected prompt explains itself', rejected.reason, 'Prompt rejected by fixture.')
+  check('rejected prompt offers retry and discard', rejected.actions, ['Retry', 'Discard'])
+
+  const repliesBefore = await evaluate("document.querySelectorAll('.msg-assistant').length")
+  await evaluate("document.querySelector('.msg-user.is-failed .msg-failed-action').click()")
+  await waitForExpression("!document.querySelector('.msg-user.is-failed')", 15000)
+  await waitForExpression("document.getElementById('composer-note').textContent === 'Ready'", 30000)
+  const recovered = await evaluate(`({
+    failedCount: document.querySelectorAll('.msg-user.is-failed').length,
+    textPresent: [...document.querySelectorAll('.msg-user .bubble-text')].some((node) => node.textContent === 'reject once'),
+    assistantReplies: document.querySelectorAll('.msg-assistant').length,
+  })`)
+  check('retry clears the failed state', recovered.failedCount, 0)
+  check('retried message stays in the transcript', recovered.textPresent, true)
+  check('retry reaches the agent', recovered.assistantReplies > repliesBefore, true)
+
+  // --- Files can be pasted or dropped onto the composer ---------------------
+  await evaluate(`(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['from clipboard'], 'pasted.txt', { type: 'text/plain' }));
+    document.getElementById('composer-input').dispatchEvent(
+      new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer })
+    );
+  })()`)
+  await waitForExpression(
+    "[...document.querySelectorAll('.attachment-chip.is-done .attachment-name')].some((node) => node.textContent === 'pasted.txt')",
+    15000
+  )
+  const pasted = await evaluate("[...document.querySelectorAll('.attachment-chip.is-done .attachment-name')].some((node) => node.textContent === 'pasted.txt')")
+  check('pasting a file attaches it', pasted, true)
+  await evaluate(`(() => {
+    const chips = [...document.querySelectorAll('.attachment-chip')];
+    const chip = chips.find((node) => node.querySelector('.attachment-name')?.textContent === 'pasted.txt');
+    chip.querySelector('.attachment-remove').click();
+  })()`)
+  await waitForExpression(
+    "![...document.querySelectorAll('.attachment-name')].some((node) => node.textContent === 'pasted.txt')",
+    5000
+  )
+
+  await evaluate(`(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['from drop'], 'dropped.txt', { type: 'text/plain' }));
+    const composer = document.getElementById('composer');
+    composer.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    return composer.classList.contains('is-dragover');
+  })()`)
+  const dragState = await evaluate("document.getElementById('composer').classList.contains('is-dragover')")
+  check('dragging files marks the composer', dragState, true)
+  await evaluate(`(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['from drop'], 'dropped.txt', { type: 'text/plain' }));
+    document.getElementById('composer').dispatchEvent(
+      new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer })
+    );
+  })()`)
+  await waitForExpression(
+    "[...document.querySelectorAll('.attachment-chip.is-done .attachment-name')].some((node) => node.textContent === 'dropped.txt')",
+    15000
+  )
+  const dropped = await evaluate(`({
+    attached: [...document.querySelectorAll('.attachment-chip.is-done .attachment-name')].some((node) => node.textContent === 'dropped.txt'),
+    dragoverCleared: !document.getElementById('composer').classList.contains('is-dragover'),
+  })`)
+  check('dropping a file attaches it', dropped.attached, true)
+  check('the drop target state clears', dropped.dragoverCleared, true)
 
   if (failures.length) {
     console.log(`FAIL composer UI (${failures.length} of ${checks}):\n- ${failures.join('\n- ')}`)

@@ -104,6 +104,7 @@ development Host; they create and archive throwaway sessions and revoke their ow
 node dev/ui-check.mjs            # headless Chrome against the live SPA (grouping/commands/archived)
 node dev/commands-live.mjs       # live command palette, argument passthrough, forbidden cases
 node dev/session-features-live.mjs
+node dev/fork-live.mjs          # one small model call; verifies branch-at-seq and cleans up
 node dev/model-effort-live.mjs
 node dev/image-live.mjs
 node dev/changes-live.mjs

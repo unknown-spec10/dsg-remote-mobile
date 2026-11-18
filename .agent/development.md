@@ -22,7 +22,7 @@ Run from the repository root. These must stay green before any commit.
 | `node dev/changes-bridge-check.mjs` | context meter, changed files/diffs, command registry union + hidden set, workspace mapping |
 | `node dev/spa-check.mjs` | undefined SPA helpers, cached DOM ids, `?v=` refs vs SW `CACHE`/`PRECACHE` |
 | `node dev/question-ui-check.mjs` | headless Chrome against the bundled mock (no Host): question-card parity — pager, numbering, recommended badge/preselect, single-select custom rules, per-question skip, batch validation with `aria-invalid`/live-region/focus behavior, dismiss (`question.cancel`), plan-review intent |
-| `node dev/composer-ui-check.mjs` | headless Chrome against the bundled mock (no Host): failed-upload retry, sent attachment rendering, sticky-bottom follow and jump-to-latest, live thinking timeline (`Thinking · Ns` → folded `Thought for N seconds`) and the running-tool elapsed timer (`RM_UPLOAD_FAIL_FIRST` makes the mock fail the first upload) |
+| `node dev/composer-ui-check.mjs` | headless Chrome against the bundled mock (no Host): failed-upload retry, sent attachment rendering, sticky-bottom follow and jump-to-latest, live thinking timeline (`Thinking · Ns` → folded `Thought for N seconds`), running-tool timer, per-session drafts, branch-from-message fork, rejected-prompt retry, history paging, paste/drop attachments (`RM_UPLOAD_FAIL_FIRST` fails the first upload; `RM_LONG_HISTORY` seeds 120 older events) |
 | `node dev/static-check.mjs` | served shell/assets, content types, `no-store`, CSP/security headers, PWA surface, share target |
 | `node dev/client-check.mjs` | executes the client bundle against a fake module loader + React shim, asserts slot registrations |
 | `node dev/desk-auth-check.mjs` | desktop pairing endpoint loopback/desk-key policy and same-origin route |
@@ -40,6 +40,7 @@ at a Host you do not control.
 | `node dev/layout-probe.mjs` | 320/360/390/412 px overflow + centred header/meter (env `WIDTH`, `OUT`) |
 | `node dev/commands-live.mjs` | live palette, argument passthrough, `/export`+`/permission` refused, cleanup archive |
 | `node dev/session-features-live.mjs` | rename/search/pin/archive guards |
+| `node dev/fork-live.mjs` | branch-from-message: `session.fork { atSeq }` on a throwaway session with one tiny prompt, boundary history check, archives both and revokes the device |
 | `node dev/model-effort-live.mjs` | reasoning catalog/selection round-trip (no model tokens) |
 | `node dev/image-live.mjs`, `dev/changes-live.mjs`, `dev/approval-context-live.mjs`, `dev/live-check.mjs` | feature-specific live probes |
 | `node dev/capture-screenshots.mjs` | regenerates `docs/screenshots/` from the mock (no Host, no personal data) |

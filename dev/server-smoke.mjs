@@ -1275,6 +1275,14 @@ async function main() {
     await nextOfType(authedWs, 'sessions')
     assert.ok(bridge.calls.some((call) => call[0] === 'forkSession' && call[1] === 's1'))
 
+    // Branching from a message forwards its sequence to the Host.
+    authedWs.send({ type: 'session.fork', sessionId: 's1', atSeq: 42 })
+    await nextOfType(authedWs, 'session.opened')
+    assert.ok(
+      bridge.calls.some((call) => call[0] === 'forkSession' && call[1] === 's1' && call[2] === 42),
+      'atSeq must reach the bridge'
+    )
+
     // Literal content search.
     authedWs.send({ type: 'sessions.search', query: 'hello' })
     const found = await nextOfType(authedWs, 'sessions.found')

@@ -47,6 +47,10 @@ the desktop-style project grouping, the chat surface and the Host command palett
   small input sheet; unknown commands are refused.
 - **Queue and steer** — watch queued messages, edit or remove them, steer one into the
   running turn, and choose Queue vs Steer for the next send.
+- **Conversation controls** — a separate draft per session (switching sessions never carries
+  text over), a failed or rejected message kept in place with **Retry**, **Load earlier
+  messages** for long sessions, file paste/drop, and **Branch from here** on any durable message
+  (forks the session at that event and opens the copy).
 - **Approvals and questions** — approvals surface as cards with a bounded, secret-scrubbed
   preview of the command or file write/edit when the bridge saw the tool call; per-device
   "can approve" control lives in the desktop pairing panel. `ask_user_question` renders as a

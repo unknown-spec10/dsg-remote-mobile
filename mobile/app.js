@@ -17,6 +17,10 @@
   var MAX_TOOL_OUTPUT = 120000;
   var MAX_UPLOAD_BYTES = 32 * 1024 * 1024;
   var MAX_ATTACHMENTS = 10;
+  /* History paging: the Host returns the newest N events; asking for more
+     re-reads a larger tail (there is no cursor in the wire protocol). */
+  var HISTORY_PAGE = 100;
+  var HISTORY_MAX = 500;
 
   /* Resilience tuning. The Host answers every ping; the pong watchdog only
      recovers a socket that has gone silent while the page is visible. Mobile
@@ -428,6 +432,10 @@
     confirmArchiveTimer: null,
     confirmFork: false,
     confirmForkTimer: null,
+    confirmBranchSeq: null,
+    confirmBranchTimer: null,
+    /* Per-session composer text, memory only (never persisted on the phone). */
+    drafts: {},
     queueAction: null,
     queueRemoveConfirm: false,
     pendingSteer: null,
@@ -453,6 +461,10 @@
     uploads: [],
     uploadPump: false,
     pendingPromptCount: 0,
+    historyLimit: 50,
+    historyHasMore: false,
+    historyLoading: false,
+    historyPrep: null,
 
     view: 'chat',
     pinned: true,
@@ -707,7 +719,7 @@
       sendFrame({
         type: 'history.load',
         sessionId: S.activeSessionId,
-        limit: 50
+        limit: S.historyLimit || 50
       });
       sendFrame({ type: 'context.get', sessionId: S.activeSessionId });
       sendFrame({
@@ -1720,7 +1732,9 @@
   function onSessionOpened(frame) {
     var session = frame.session || {};
     if (!session.id) return;
-    var switched = S.activeSessionId !== session.id;
+    var previousSessionId = S.activeSessionId;
+    var switched = previousSessionId !== session.id;
+    if (previousSessionId) rememberComposerDraft();
 
     clearTimeout(S.openTimer);
     clearTimeout(S.createTimer);
@@ -1780,6 +1794,9 @@
       };
       S.commandConfirmName = '';
       S.commandPending = '';
+      /* Restore the target session's own draft; the very first open keeps the
+         composer as-is so a share/quote intent is not wiped. */
+      if (previousSessionId) restoreComposerDraft(session.id);
     }
 
     S.context =
@@ -1800,7 +1817,15 @@
       sendFrame({ type: 'queue.list', sessionId: session.id });
     }
     setRunning(!!session.running, true);
-    replaceTranscript(Array.isArray(frame.history) ? frame.history : []);
+    var openedHistory = Array.isArray(frame.history) ? frame.history : [];
+    if (switched) {
+      /* A fresh open starts at the Host's default page; "Load earlier" grows it. */
+      S.historyLimit = 50;
+      S.historyHasMore = openedHistory.length >= 50;
+      S.historyLoading = false;
+      S.historyPrep = null;
+      replaceTranscript(openedHistory);
+    }
     S.pinned = true;
     S.unreadBelow = false;
     renderTranscript();
@@ -1822,9 +1847,59 @@
 
   function onHistory(frame) {
     if (!frame || frame.sessionId !== S.activeSessionId) return;
+    var prep = S.historyPrep;
+    S.historyPrep = null;
+    S.historyLoading = false;
+    S.historyHasMore = frame.hasMore === true;
     replaceTranscript(Array.isArray(frame.items) ? frame.items : []);
     renderTranscript();
-    if (S.pinned) scrollToBottom(false);
+    if (prep) {
+      /* Older messages were prepended: keep the reader on the same content. */
+      var delta = refs.chatScroll.scrollHeight - prep.height;
+      refs.chatScroll.scrollTop = prep.top + (delta > 0 ? delta : 0);
+      S.pinned = false;
+      updateJump();
+    } else if (S.pinned) {
+      scrollToBottom(false);
+    }
+  }
+
+  /** Ask for a larger tail of events; the wire has no cursor, only `limit`. */
+  function loadEarlierHistory() {
+    if (!S.activeSessionId || S.historyLoading || !S.historyHasMore) return;
+    if (S.conn !== 'online') {
+      toast('Reconnecting — try again in a moment.');
+      return;
+    }
+    var next = Math.min(HISTORY_MAX, (S.historyLimit || 50) + HISTORY_PAGE);
+    if (next <= (S.historyLimit || 50)) return;
+    S.historyPrep = {
+      height: refs.chatScroll.scrollHeight,
+      top: refs.chatScroll.scrollTop
+    };
+    S.historyLoading = true;
+    S.historyLimit = next;
+    var button = document.getElementById('history-more');
+    if (button) {
+      button.disabled = true;
+      button.textContent = 'Loading earlier messages…';
+    }
+    if (
+      !sendFrame({
+        type: 'history.load',
+        sessionId: S.activeSessionId,
+        limit: next
+      })
+    ) {
+      S.historyLoading = false;
+      S.historyPrep = null;
+      S.historyLimit = Math.max(50, next - HISTORY_PAGE);
+      if (button) {
+        button.disabled = false;
+        button.textContent = 'Load earlier messages';
+      }
+      toast('Not connected — try again in a moment.');
+    }
   }
 
   /* ---------- Batch C frame handlers ------------------------------------- */
@@ -1984,7 +2059,7 @@
       sendFrame({
         type: 'history.load',
         sessionId: S.activeSessionId,
-        limit: 50
+        limit: S.historyLimit || 50
       });
     }
     requestContext();
@@ -2127,17 +2202,9 @@
     refreshReasoningHeader(item);
   }
 
-  /** One per-second tick for the live reasoning clock and running tool timers. */
+  /** One per-second tick for the live reasoning clock. */
   function updateLiveTimers() {
     if (S.live) refreshReasoningHeader(S.live);
-    for (var i = 0; i < S.messages.length; i += 1) {
-      var item = S.messages[i];
-      if (!item || item.kind !== 'tool') continue;
-      if (item.ok !== null && item.ok !== undefined) continue;
-      if (!item.startedAt || !item.node) continue;
-      var label = item.node.querySelector('[data-tool-elapsed]');
-      if (label) label.textContent = formatElapsed(Date.now() - item.startedAt);
-    }
   }
 
   var liveFrame = 0;
@@ -2257,6 +2324,7 @@
     };
     S.activeTools.add(callId);
     appendMessage(item);
+    startToolElapsed(item);
     pushActivity({
       kind: 'tool',
       callId: item.callId,
@@ -2346,6 +2414,7 @@
       item.durationMs =
         typeof frame.durationMs === 'number' ? frame.durationMs : null;
       if (!frame.ok) item.expanded = true;
+      stopToolElapsed(item);
       refreshToolNode(item);
     }
     if (frame.callId) S.activeTools.delete(frame.callId);
@@ -3446,8 +3515,45 @@
     return true;
   }
 
+  /** A Host rejection for a prompt: mark that exact optimistic bubble failed. */
+  function failPendingPrompt(frame) {
+    if (!frame || typeof frame.requestId !== 'string') return false;
+    for (var i = S.messages.length - 1; i >= 0; i -= 1) {
+      var item = S.messages[i];
+      if (
+        item.kind !== 'user' ||
+        !item.optimistic ||
+        item.requestId !== frame.requestId ||
+        item.failed
+      ) {
+        continue;
+      }
+      item.failed = true;
+      item.failedReason =
+        frame.code === 'not-live'
+          ? 'Not delivered — this session is not live on the desktop.'
+          : frame.code === 'forbidden'
+            ? 'Not delivered — this device is not allowed to send that.'
+            : frame.message || 'The Host rejected this message.';
+      S.pendingPromptCount = Math.max(0, S.pendingPromptCount - 1);
+      S.typing = false;
+      refreshUserNode(item);
+      renderTypingNode();
+      renderComposerMeta();
+      updateSendState();
+      if (S.pinned) scrollToBottom(false);
+      return true;
+    }
+    return false;
+  }
+
   function onServerError(frame) {
     var message = frame.message || 'The Harness reported an error.';
+    if (frame.requestId) {
+      if (!(S.pendingSteer && S.pendingSteer.requestId === frame.requestId)) {
+        failPendingPrompt(frame);
+      }
+    }
     if (
       /question/i.test(message) &&
       (frame.code === 'not-found' || frame.code === 'bad-request' || frame.code === 'internal')
@@ -3722,6 +3828,10 @@
 
   function replaceTranscript(items) {
     var previous = S.messages;
+    previous.forEach(function (message) {
+      /* A rebuilt transcript drops the old running-tool nodes. */
+      stopToolElapsed(message);
+    });
     var oldPreviewUrls = [];
     previous.forEach(function (m) {
       if (m.kind !== 'user') return;
@@ -3904,8 +4014,24 @@
       updateJump();
       return;
     }
+    if (S.historyHasMore) {
+      var more = el('button', {
+        class: 'history-more',
+        attrs: { id: 'history-more', type: 'button' }
+      });
+      more.textContent = S.historyLoading
+        ? 'Loading earlier messages…'
+        : 'Load earlier messages';
+      more.disabled = S.historyLoading;
+      more.addEventListener('click', loadEarlierHistory);
+      container.appendChild(more);
+    }
     for (var i = 0; i < S.messages.length; i++) {
-      container.appendChild(renderItem(S.messages[i]));
+      var node = renderItem(S.messages[i]);
+      /* Long-press/context-menu actions resolve the item from the DOM node, so
+         rows rebuilt from history need the same link appendMessage sets. */
+      node.__rmItem = S.messages[i];
+      container.appendChild(node);
     }
     renderTypingNode();
     updateJump();
@@ -4001,7 +4127,10 @@
 
   function renderUser(item) {
     var wrap = el('div', {
-      class: 'msg msg-user' + (item.showTs ? ' is-time-shown' : '')
+      class:
+        'msg msg-user' +
+        (item.showTs ? ' is-time-shown' : '') +
+        (item.failed ? ' is-failed' : '')
     });
     var attachments = Array.isArray(item.attachments) ? item.attachments : [];
     var images = [];
@@ -4047,6 +4176,36 @@
     }
 
     wrap.appendChild(bubble);
+    if (item.failed) {
+      var failedRow = el('div', { class: 'msg-failed' });
+      failedRow.appendChild(
+        el('span', {
+          class: 'msg-failed-text',
+          attrs: { role: 'status' },
+          text: item.failedReason || 'Not sent.'
+        })
+      );
+      var retry = el('button', {
+        class: 'msg-failed-action',
+        attrs: { type: 'button' },
+        text: 'Retry'
+      });
+      retry.addEventListener('click', function (event) {
+        event.stopPropagation();
+        retryFailedPrompt(item);
+      });
+      var discard = el('button', {
+        class: 'msg-failed-action is-quiet',
+        attrs: { type: 'button' },
+        text: 'Discard'
+      });
+      discard.addEventListener('click', function (event) {
+        event.stopPropagation();
+        removeFailedPrompt(item);
+      });
+      failedRow.append(retry, discard);
+      wrap.appendChild(failedRow);
+    }
     var timeText = fmtMsgTime(item.ts);
     if (timeText) {
       wrap.appendChild(
@@ -4063,6 +4222,61 @@
     });
     item.node = wrap;
     return wrap;
+  }
+
+  function refreshUserNode(item) {
+    var old = item.node;
+    if (!old || !old.parentNode) return;
+    var fresh = renderUser(item);
+    fresh.__rmItem = item;
+    old.parentNode.replaceChild(fresh, old);
+    item.node = fresh;
+    updateJump();
+  }
+
+  /** Re-send a prompt whose websocket write failed, keeping the same frame. */
+  function retryFailedPrompt(item) {
+    if (!item || !item.failed || !item.pendingFrame) return;
+    if (S.conn !== 'online') {
+      toast('Reconnecting — try again in a moment.');
+      return;
+    }
+    if (!S.activeSessionId || item.sessionId !== S.activeSessionId) {
+      toast('Open that session to retry.');
+      return;
+    }
+    item.failed = false;
+    item.failedReason = '';
+    S.typing = true;
+    S.pendingPromptCount += 1;
+    refreshUserNode(item);
+    if (!sendFrame(item.pendingFrame)) {
+      item.failed = true;
+      item.failedReason = 'Still not sent — connection lost.';
+      S.typing = false;
+      S.pendingPromptCount = Math.max(0, S.pendingPromptCount - 1);
+      refreshUserNode(item);
+      renderTypingNode();
+      renderComposerMeta();
+      updateSendState();
+      toast('Still not sent.');
+      return;
+    }
+    renderTypingNode();
+    renderComposerMeta();
+    updateSendState();
+    if (S.pinned) scrollToBottom(false);
+    toast('Message sent.');
+  }
+
+  function removeFailedPrompt(item) {
+    if (!item || !item.failed) return;
+    revokeAttachmentPreviewUrls(item.attachments);
+    S.messages = S.messages.filter(function (message) {
+      return message !== item;
+    });
+    if (item.node && item.node.parentNode) item.node.remove();
+    updateJump();
   }
 
   function renderAssistant(item) {
@@ -4267,6 +4481,22 @@
       );
     }
     side.appendChild(el('span', { class: 'tool-chevron' }, icon('chevron-down')));
+  }
+
+  /** A running tool owns its one-second timer; the global tick is only for reasoning. */
+  function startToolElapsed(item) {
+    if (!item || item._elapsedTimer) return;
+    item._elapsedTimer = setInterval(function () {
+      if (!item.node) return;
+      var label = item.node.querySelector('[data-tool-elapsed]');
+      if (label) label.textContent = formatElapsed(Date.now() - item.startedAt);
+    }, 1000);
+  }
+
+  function stopToolElapsed(item) {
+    if (!item || !item._elapsedTimer) return;
+    clearInterval(item._elapsedTimer);
+    item._elapsedTimer = null;
   }
 
   function refreshToolNode(item) {
@@ -6478,11 +6708,98 @@
 
   /* ---------- Composer behaviour ----------------------------------------- */
 
+  /** Clipboard/drag payloads, preferring `files` and falling back to items. */
+  function filesFromTransfer(dataTransfer) {
+    if (!dataTransfer) return [];
+    if (dataTransfer.files && dataTransfer.files.length) {
+      return Array.prototype.slice.call(dataTransfer.files);
+    }
+    var out = [];
+    if (dataTransfer.items) {
+      for (var i = 0; i < dataTransfer.items.length; i += 1) {
+        var item = dataTransfer.items[i];
+        if (!item || item.kind !== 'file' || typeof item.getAsFile !== 'function') continue;
+        var file = item.getAsFile();
+        if (file) out.push(file);
+      }
+    }
+    return out;
+  }
+
+  function onComposerPaste(event) {
+    var files = filesFromTransfer(event.clipboardData);
+    if (!files.length) return;
+    event.preventDefault();
+    queueAttachmentFiles(files);
+  }
+
+  /** Desktop convenience: drop files anywhere on the composer to attach them. */
+  function bindComposerDrop() {
+    var composer = refs.composer;
+    if (!composer) return;
+    var depth = 0;
+    var hasFiles = function (event) {
+      var types = event.dataTransfer && event.dataTransfer.types;
+      if (!types) return false;
+      for (var i = 0; i < types.length; i += 1) {
+        if (types[i] === 'Files') return true;
+      }
+      return false;
+    };
+    composer.addEventListener('dragenter', function (event) {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      depth += 1;
+      composer.classList.add('is-dragover');
+    });
+    composer.addEventListener('dragover', function (event) {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    });
+    composer.addEventListener('dragleave', function (event) {
+      if (!hasFiles(event)) return;
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) composer.classList.remove('is-dragover');
+    });
+    composer.addEventListener('drop', function (event) {
+      var files = filesFromTransfer(event.dataTransfer);
+      if (!files.length) return;
+      event.preventDefault();
+      depth = 0;
+      composer.classList.remove('is-dragover');
+      queueAttachmentFiles(files);
+    });
+  }
+
   function autosizeComposer() {
     var input = refs.composerInput;
     input.style.height = 'auto';
     var height = Math.min(148, Math.max(26, input.scrollHeight));
     input.style.height = height + 'px';
+    rememberComposerDraft();
+    updateSendState();
+  }
+
+  /**
+   * Drafts belong to the session they were typed in: switching sessions must
+   * not carry text (and attachments) across to a different agent. Held in
+   * memory only — see SECURITY.md for why conversation drafts are not stored.
+   */
+  function rememberComposerDraft() {
+    var id = S.activeSessionId;
+    if (!id || !refs.composerInput) return;
+    var text = refs.composerInput.value;
+    if (text && text.trim()) S.drafts[id] = text;
+    else delete S.drafts[id];
+  }
+
+  function restoreComposerDraft(sessionId) {
+    if (!refs.composerInput) return;
+    refs.composerInput.value = S.drafts[sessionId] || '';
+    refs.composerInput.style.height = 'auto';
+    var height = Math.min(148, Math.max(26, refs.composerInput.scrollHeight));
+    refs.composerInput.style.height = height + 'px';
     updateSendState();
   }
 
@@ -6565,22 +6882,24 @@
       mode: mode
     };
     if (ready.length) frame.attachments = ready;
+    item.pendingFrame = frame;
 
     var sent = sendFrame(frame);
     if (!sent) {
-      revokeAttachmentPreviewUrls(item.attachments);
-      S.messages = S.messages.filter(function (m) {
-        return m !== item;
-      });
-      if (item.node && item.node.parentNode) item.node.remove();
+      /* Keep the message (and its uploaded attachments) so it can be retried
+         instead of silently dropping what the user wrote. */
+      item.failed = true;
+      item.failedReason = 'Not sent — connection lost.';
+      item.pendingFrame = frame;
+      stopVoice({ quiet: true, commit: true });
       S.typing = false;
       S.pendingPromptCount = Math.max(0, S.pendingPromptCount - 1);
-      input.value = text;
-      autosizeComposer();
+      refreshUserNode(item);
+      clearAttachments();
       renderTypingNode();
-      toast('Message not sent — connection lost. Files kept.');
       renderComposerMeta();
       updateSendState();
+      toast('Message not sent — tap Retry on the message.');
       return;
     }
     if (mode === 'steer') {
@@ -7842,6 +8161,42 @@
     );
   }
 
+  /** Durable transcript rows carry their Session event sequence in `seq:<n>`. */
+  function messageSeq(item) {
+    var match = /^seq:(\d+)$/.exec(String(item && item.id ? item.id : ''));
+    return match ? Number(match[1]) : null;
+  }
+
+  /**
+   * Explore an alternative from one message: DSH cannot version answers in
+   * place, so the phone asks the Host to fork at that event and opens the copy.
+   */
+  function requestBranchFromMessage(item, seq) {
+    if (!S.session || !Number.isSafeInteger(seq)) return;
+    if (S.confirmBranchSeq !== seq) {
+      S.confirmBranchSeq = seq;
+      buildSheet();
+      clearTimeout(S.confirmBranchTimer);
+      S.confirmBranchTimer = setTimeout(function () {
+        S.confirmBranchSeq = null;
+        if (S.sheet === 'message') buildSheet();
+      }, 4000);
+      return;
+    }
+    S.confirmBranchSeq = null;
+    clearTimeout(S.confirmBranchTimer);
+    /* The fork arrives as a new session.opened: drop stale live state first. */
+    stopVoice({ quiet: true, commit: true });
+    S.live = null;
+    S.typing = false;
+    S.activeTools.clear();
+    S.queue.items = [];
+    S.promptMode = 'queue';
+    if (!sendSessionCommand({ type: 'session.fork', atSeq: seq })) return;
+    closeSheet();
+    toast('Branching at this message…');
+  }
+
   function buildMessageSheet() {
     var item = S.actionItem;
     if (!item) {
@@ -7902,6 +8257,25 @@
         }
       })
     );
+
+    /* Forking is Host-supported and the closest equivalent to branching an
+       answer: the copy opens at this message and can be prompted differently. */
+    var seq = messageSeq(item);
+    if (seq !== null) {
+      var confirming = S.confirmBranchSeq === seq;
+      body.appendChild(
+        row({
+          icon: 'fork',
+          title: confirming ? 'Branch from here — tap to confirm' : 'Branch from here',
+          sub: confirming
+            ? 'Tap again to open a copy of the session up to this message'
+            : 'Explore an alternative from this point',
+          onClick: function () {
+            requestBranchFromMessage(item, seq);
+          }
+        })
+      );
+    }
 
     setSheetFoot(
       el('span', { text: 'Long-press any message for these actions.' })
@@ -8637,6 +9011,8 @@
     refs.attachInput.addEventListener('change', onAttachFilesPicked);
     refs.composerInput.addEventListener('input', autosizeComposer);
     refs.composerInput.addEventListener('keydown', onComposerKeydown);
+    refs.composerInput.addEventListener('paste', onComposerPaste);
+    bindComposerDrop();
     refs.bannerAction.addEventListener('click', forceReconnect);
 
     refs.promptMode.addEventListener('click', function (event) {

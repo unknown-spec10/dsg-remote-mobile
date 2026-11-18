@@ -42,6 +42,7 @@ const MAX_UPLOAD_BYTES = Number(process.env.RM_MAX_UPLOAD_BYTES || 32 * 1024 * 1
 const UPLOAD_DELAY_MS = Number(process.env.RM_UPLOAD_DELAY_MS || 0);
 const UPLOAD_FAIL_FIRST = process.env.RM_UPLOAD_FAIL_FIRST === '1';
 let uploadFailedOnce = false;
+let rejectedPromptOnce = false;
 const UPLOAD_FILE_LIMIT = 10;
 const SESSION_COOKIE = 'rm_session';
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
@@ -487,6 +488,20 @@ function seed() {
       ts: now - 26 * 60 * 60 * 1000
     }
   ]);
+
+  /* Long-history fixture for the paged "Load earlier messages" check. */
+  if (process.env.RM_LONG_HISTORY === '1') {
+    const filler = [];
+    for (let i = 0; i < 120; i += 1) {
+      filler.push({
+        id: 'filler:' + i,
+        kind: i % 2 === 0 ? 'user' : 'assistant',
+        text: 'Earlier message ' + (i + 1),
+        ts: now - (200 - i) * 1000
+      });
+    }
+    histories.set(release.id, filler.concat(histories.get(release.id) || []));
+  }
 }
 
 seed();
@@ -1526,7 +1541,7 @@ function handleClientFrame(conn, frame) {
         conn.sendText(JSON.stringify(errorFrame('not-found', 'Unknown session.')));
         return;
       }
-      const limit = clampLimit(frame.limit, 200);
+      const limit = clampLimit(frame.limit, 500);
       const all = historyOf(session.id);
       conn.sendText(
         JSON.stringify({
@@ -1692,9 +1707,11 @@ function handleClientFrame(conn, frame) {
         conn.sendText(JSON.stringify(errorFrame('not-found', 'Unknown session.')));
         return;
       }
+      const atSeq = Number.isInteger(frame.atSeq) && frame.atSeq >= 0 ? frame.atSeq : null;
       const fork = {
         id: 'sess-' + randomBytes(3).toString('hex'),
-        title: session.title + ' (fork)',
+        title:
+          session.title + (atSeq === null ? ' (fork)' : ' (fork@' + atSeq + ')'),
         running: false,
         updatedAt: Date.now(),
         preset: session.preset || null,
@@ -1705,7 +1722,16 @@ function handleClientFrame(conn, frame) {
         archived: false
       };
       serverState.sessions.unshift(fork);
-      histories.set(fork.id, historyOf(session.id).slice());
+      let forkHistory = historyOf(session.id).slice();
+      if (atSeq !== null) {
+        /* Keep the durable rows up to the requested event, mirroring a Host
+           fork at that sequence (non-sequenced fixture ids are kept). */
+        forkHistory = forkHistory.filter((item) => {
+          const match = /^(?:seq|tool):(\d+)$/.exec(String(item.id || ''));
+          return match === null || Number(match[1]) <= atSeq;
+        });
+      }
+      histories.set(fork.id, forkHistory);
       queues.set(fork.id, []);
       serverState.activeSessionId = fork.id;
       broadcastSessions();
@@ -1983,6 +2009,20 @@ function handleClientFrame(conn, frame) {
       if (session.archived) {
         conn.sendText(
           JSON.stringify(errorFrame('bad-request', 'This session is archived.'))
+        );
+        return;
+      }
+      /* One-shot rejection fixture: the phone should keep the message with a
+         retry instead of dropping it. The retry (same text) then succeeds. */
+      if (/^reject once/i.test(promptText) && !rejectedPromptOnce) {
+        rejectedPromptOnce = true;
+        conn.sendText(
+          JSON.stringify({
+            type: 'error',
+            code: 'bad-request',
+            message: 'Prompt rejected by fixture.',
+            ...(frame.requestId ? { requestId: String(frame.requestId) } : {})
+          })
         );
         return;
       }

@@ -47,6 +47,10 @@ internet.
   outcomes), pairing device names, approval/push event identifiers and the bounded
   `POST /api/push/report` diagnostics line. Client-supplied diagnostic fields are collapsed to
   a single bounded line; no transcript text, prompt, tool argument, cookie or key is logged.
+- **Drafts and unsent prompts never leave page memory.** Per-session composer text, a failed
+  prompt bubble kept for retry, and the rendered transcript are not written to
+  `localStorage`/`IndexedDB`, so closing the tab drops them and the phone does not keep a second
+  copy of the conversation. Only the shell assets are cached by the service worker.
 
 ## Approvals
 

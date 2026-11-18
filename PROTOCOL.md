@@ -240,7 +240,7 @@ carries `type`; data frames additionally carry `sessionId`.
 { "type": "queue.list",       "sessionId": "..." }                // live sessions only
 { "type": "queue.update",     "sessionId": "...", "itemId": "...",
   "action": "edit" | "remove" | "steer", "text": "edited text" }  // text only for edit
-{ "type": "history.load",     "sessionId": "...", "limit": 50 }   // limit 1..200, default 50
+{ "type": "history.load",     "sessionId": "...", "limit": 50 }   // limit 1..500, default 50
 { "type": "prompt",           "sessionId": "...", "text": "...", "requestId": "uuid",
   "mode": "queue" | "steer",                                       // default "queue"
   "attachments": [{ "path": "...", "name": "photo.jpg", "mediaType": "image/jpeg", "size": 1234 }] }
@@ -408,6 +408,9 @@ A cold session answers `code: "not-live"`, an unknown or hidden command `code: "
   "items": [{ "id", "placement", "rpcId": "...", "text": "..." }] }
 
 { "type": "history", "sessionId": "...", "items": [HistoryItem], "hasMore": false }
+// `history.load` returns the newest `limit` events (there is no cursor). `hasMore` is
+// best-effort: a full page means older events may exist, and the SPA's "Load earlier
+// messages" asks again with a larger limit (up to 500).
 
 { "type": "context", "sessionId": "...",
   "usedTokens": 0, "pressureTokens": 0, "projectedTokens": 0, "contextWindow": 0,
@@ -482,7 +485,8 @@ A cold session answers `code: "not-live"`, an unknown or hidden command `code: "
 { "type": "presets", "presets": [{ "id", "title", "description" }], "current": "standard" | null }
 
 { "type": "visibility", "visible": true }   // ack for client.visibility; not required for Web Push
-{ "type": "error", "code": "bad-request|not-found|internal|not-live|unavailable|forbidden", "message": "..." }
+{ "type": "error", "code": "bad-request|not-found|internal|not-live|unavailable|forbidden", "message": "...",
+  "requestId": "uuid" | undefined }  // echoed when the failing frame carried one (e.g. prompt)
 { "type": "pong", "t": 0 }
 ```
 

@@ -936,6 +936,24 @@ button {
   padding: 10px calc(20px + var(--safe-r)) 22px calc(20px + var(--safe-l));
 }
 
+.history-more {
+  align-self: center;
+  min-height: 38px;
+  margin: 0 auto 4px;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text-3);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.history-more:disabled {
+  opacity: 0.6;
+}
+
 /* ---------- Messages ----------------------------------------------------- */
 .msg {
   animation: msg-in var(--dur-2) var(--ease-out) both;
@@ -957,6 +975,48 @@ button {
   flex-direction: column;
   align-items: flex-end;
   gap: 4px;
+}
+
+/* A prompt whose websocket write failed: keep it, mark it, offer retry. */
+.msg-user.is-failed .bubble {
+  border-color: var(--danger-line);
+  background: var(--danger-soft);
+}
+
+.msg-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: 84%;
+}
+
+.msg-failed-text {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--danger-ink);
+}
+
+.msg-failed-action {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--danger-line);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--danger-ink);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.msg-failed-action.is-quiet {
+  border-color: var(--border);
+  color: var(--text-3);
+}
+
+.msg-failed-action:active {
+  background: var(--surface-2);
 }
 
 .bubble {
@@ -3304,6 +3364,13 @@ button {
   overflow: visible;
   transition: border-color var(--dur-2) var(--ease-out),
     box-shadow var(--dur-2) var(--ease-out);
+}
+
+/* Drop target for files dragged onto the composer (desktop browsers). */
+.composer.is-dragover .composer-box {
+  border-color: var(--text-4);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--text-4);
 }
 
 .composer-box:focus-within {

@@ -1723,7 +1723,16 @@ export class RemoteMobileServer {
     peer.on('message', (frame) => {
       this.handleFrame(peer, frame).catch((error) => {
         const code = typeof error?.code === 'string' && error.code.length > 0 ? error.code : 'internal'
-        peer.sendObject({ type: 'error', code, message: String(error instanceof Error ? error.message : error) })
+        peer.sendObject({
+          type: 'error',
+          code,
+          message: String(error instanceof Error ? error.message : error),
+          // Echo the request id when the failed frame carried one so a phone can
+          // mark the exact optimistic message instead of guessing.
+          ...(typeof frame?.requestId === 'string' && frame.requestId.length > 0
+            ? { requestId: frame.requestId }
+            : {}),
+        })
       })
     })
     this.sendWelcome(peer).catch((error) => {
@@ -2135,9 +2144,15 @@ export class RemoteMobileServer {
       }
       case 'history.load': {
         if (typeof frame.sessionId !== 'string') throw new Error('sessionId required')
-        const limit = Number.isInteger(frame.limit) ? Math.min(Math.max(frame.limit, 1), 200) : 50
+        const limit = Number.isInteger(frame.limit) ? Math.min(Math.max(frame.limit, 1), 500) : 50
         const items = await this.callBridge('history', frame.sessionId, { limit })
-        peer.sendObject({ type: 'history', sessionId: frame.sessionId, items: Array.isArray(items) ? items : [], hasMore: false })
+        peer.sendObject({
+          type: 'history',
+          sessionId: frame.sessionId,
+          items: Array.isArray(items) ? items : [],
+          // Best effort: a full page means older events may exist.
+          hasMore: Array.isArray(items) && items.length >= limit,
+        })
         return
       }
       case 'prompt': {

@@ -59,6 +59,20 @@ rename, queue item/edit, diff, commands, command-input, plus dialogs (question/a
 ## Chat, approvals, questions
 
 - Streaming assistant text/reasoning, collapsible tool cards and step activity.
+- Composer drafts are per session (text only, memory only): switching sessions clears the box,
+  switching back restores that session's text; a successful send deletes it. Attachments stay
+  session-bound and are cleared on switch because uploads are tied to the active session.
+- A prompt whose websocket write fails, or that the Host rejects (the server echoes the frame's
+  `requestId` on `error`), stays in the transcript as a failed bubble with **Retry** / **Discard**
+  instead of being dropped or restored into the composer.
+- Files can be attached from the picker, pasted from the clipboard, or dropped onto the composer
+  (desktop browsers); the composer box highlights while a file drag is over it.
+- Long sessions page: the initial open loads the newest 50 events and a **Load earlier messages**
+  control asks for a larger tail (up to 500) while keeping the reading position. The wire has no
+  cursor, so this re-reads the tail rather than older pages.
+- Message actions (long-press / right-click) include **Branch from here** for durable rows: the
+  phone sends `session.fork { atSeq }` and opens the copy, which is the closest equivalent to the
+  reference client's answer branching.
 - Streaming deltas are buffered until the next animation frame; the markdown re-parse on top of
   that is limited to once per measured cost window (capped at 500 ms) so long code blocks do not
   block every frame, while the final answer always renders unthrottled. See
