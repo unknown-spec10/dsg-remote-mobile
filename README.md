@@ -59,6 +59,8 @@ the desktop-style project grouping, the chat surface and the Host command palett
   numbered or checkbox options, a "Recommended" badge and preselection, a free-text answer,
   per-question Skip, and inline completion feedback. Plan-review requests render as an
   Approve / Request changes decision.
+- **PWA polish** — manifest shortcuts (New session, Needs you), install prompt, app badge and a
+  Get started checklist.
 - **Devices and handoff** — see paired phones and rename this one; share/copy a transcript or a
   session deep link for another paired device.
 - **Notification intelligence** — per-device mute, decisions-only and quiet hours enforced by the

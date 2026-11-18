@@ -3,8 +3,8 @@ import {
   HISTORY_MAX_LIMIT,
   MAX_ATTACHMENTS,
   MAX_UPLOAD_BYTES
-} from './protocol.js?v=35';
-import { HISTORY_PAGE, MAX_TOOL_OUTPUT } from './lib/constants.js?v=35';
+} from './protocol.js?v=36';
+import { HISTORY_PAGE, MAX_TOOL_OUTPUT } from './lib/constants.js?v=36';
 import {
   fmtClock,
   fmtMsgTime,
@@ -14,11 +14,11 @@ import {
   formatElapsed,
   isoTime,
   timeAgo
-} from './lib/format.js?v=35';
-import { awayHeadline, summarizeAway } from './lib/away.js?v=35';
-import { debugError, describeServerError, setDebugLogging } from './lib/errors.js?v=35';
-import { DECISION_GRACE_MS, decisionLockRequired } from './lib/lock.js?v=35';
-import { normalizeHistoryItem } from './model/history.js?v=35';
+} from './lib/format.js?v=36';
+import { awayHeadline, summarizeAway } from './lib/away.js?v=36';
+import { debugError, describeServerError, setDebugLogging } from './lib/errors.js?v=36';
+import { DECISION_GRACE_MS, decisionLockRequired } from './lib/lock.js?v=36';
+import { normalizeHistoryItem } from './model/history.js?v=36';
 import {
   answerForQuestion,
   answerSummary,
@@ -45,7 +45,7 @@ import {
   questionIndex,
   questionKey,
   recommendedOptions
-} from './model/question.js?v=35';
+} from './model/question.js?v=36';
 /* ==========================================================================
    DSH Remote — mobile SPA
    Vanilla JS, zero dependencies, no build step.
@@ -449,6 +449,8 @@ import {
     /* Web Push + resume recovery. The service worker owns delivery; this page
        owns the subscription lifecycle and reports foreground visibility. */
     devices: [],
+    shortcutHandled: false,
+    installPrompt: null,
     pushPrefs: null,
     push: {
       capability: 'unsupported',
@@ -1204,6 +1206,39 @@ import {
     setConn('connecting');
     startWatchdog();
     connect();
+    setTimeout(readShortcutParam, 900);
+  }
+
+  function isStandalone() {
+    try {
+      return (
+        window.matchMedia('(display-mode: standalone)').matches ||
+        window.navigator.standalone === true
+      );
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function readShortcutParam() {
+    if (S.shortcutHandled) return;
+    S.shortcutHandled = true;
+    var shortcut = null;
+    try {
+      var url = new URL(window.location.href);
+      shortcut = url.searchParams.get('shortcut');
+      if (!shortcut) return;
+      url.searchParams.delete('shortcut');
+      var qs = url.searchParams.toString();
+      window.history.replaceState(null, '', url.pathname + (qs ? '?' + qs : '') + url.hash);
+    } catch (err) {
+      return;
+    }
+    if (shortcut === 'new') openSheet('new-session');
+    else if (shortcut === 'needs') {
+      S.sessionFilter = 'needs';
+      openSheet('sessions');
+    }
   }
 
   /* ---------- Pairing ----------------------------------------------------- */
@@ -7590,6 +7625,9 @@ import {
       case 'devices':
         buildDevicesSheet();
         break;
+      case 'onboarding':
+        buildOnboardingSheet();
+        break;
       case 'device-name':
         buildDeviceNameSheet();
         break;
@@ -8794,6 +8832,71 @@ import {
     );
   }
 
+  function buildOnboardingSheet() {
+    setSheetHead('Get started', 'Pairing, install and alerts');
+    var body = refs.sheetBody;
+    var pushState = pushStatus();
+    body.appendChild(
+      row({
+        icon: 'check',
+        title: 'Phone paired',
+        sub: (S.device && S.device.name) || 'This device',
+        trailing: el('span', { class: 'row-meta', text: 'Done' })
+      })
+    );
+    body.appendChild(
+      row({
+        icon: 'device',
+        title: isStandalone() ? 'Installed' : 'Install on home screen',
+        sub: isStandalone()
+          ? 'Launches without browser chrome'
+          : S.installPrompt
+            ? 'Tap to install'
+            : 'Use your browser’s Add to Home Screen',
+        trailing: el('span', {
+          class: 'row-meta',
+          text: isStandalone() ? 'Done' : 'Recommended'
+        }),
+        onClick: function () {
+          if (S.installPrompt) {
+            var prompt = S.installPrompt;
+            S.installPrompt = null;
+            prompt.prompt();
+          }
+        }
+      })
+    );
+    body.appendChild(
+      row({
+        icon: 'bell',
+        title: 'Background notifications',
+        sub: pushStatusText(pushState),
+        trailing: switchNode(pushState === 'enabled', 'Background notifications'),
+        disabled: pushState === 'insecure' || pushState === 'unsupported',
+        onClick: function () {
+          if (pushState === 'enabled') disablePushNotifications();
+          else enablePushNotifications();
+        }
+      })
+    );
+    body.appendChild(
+      row({
+        icon: 'refresh',
+        title: 'Send a test notification',
+        sub: S.push.subscribed ? 'Confirm delivery on this phone' : 'Enable notifications first',
+        disabled: !S.push.subscribed || S.push.testing,
+        onClick: sendTestPush
+      })
+    );
+    body.appendChild(
+      el('p', {
+        class: 'sheet-note',
+        text: 'Tap the header menu anytime for sessions, context, devices and preferences.'
+      })
+    );
+    setSheetFoot(null);
+  }
+
   async function openDevicesSheet() {
     openSheet('devices');
     try {
@@ -9271,6 +9374,30 @@ import {
         text: 'Auto follows your phone’s light or dark setting.'
       })
     );
+    body.appendChild(
+      row({
+        icon: 'device',
+        title: 'Get started',
+        sub: 'Pairing, install and alert checklist',
+        onClick: function () {
+          openSheet('onboarding');
+        }
+      })
+    );
+    if (S.installPrompt && !isStandalone()) {
+      body.appendChild(
+        row({
+          icon: 'plus',
+          title: 'Install app',
+          sub: 'Add DSH Remote to your home screen',
+          onClick: function () {
+            var prompt = S.installPrompt;
+            S.installPrompt = null;
+            if (prompt) prompt.prompt();
+          }
+        })
+      );
+    }
 
     body.appendChild(el('p', { class: 'sheet-section', text: 'Alerts' }));
     var pushState = pushStatus();
@@ -9694,6 +9821,11 @@ import {
       if (S.sheet) closeSheet();
     });
 
+    window.addEventListener('beforeinstallprompt', function (event) {
+      event.preventDefault();
+      S.installPrompt = event;
+      if (S.sheet === 'menu' || S.sheet === 'onboarding') buildSheet();
+    });
     window.addEventListener('online', function () {
       if (S.phase === 'app' && S.conn !== 'online') forceReconnect();
     });
