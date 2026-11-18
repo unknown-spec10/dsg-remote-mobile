@@ -47,6 +47,10 @@ rename, queue item/edit, diff, commands, command-input, plus dialogs (question/a
   unarchive banner.
 - Pinned sessions lead inside a section (stable sort). Search filters rows, forces project bodies
   open and hides empty sections.
+- A **Needs you** inbox sits above the list with every unresolved approval/question across sessions;
+  tapping a row opens the owning session and flashes the card. Session rows carry a needs badge, and
+  **All / Needs you / Running** chips filter the list. The pending count also drives the document
+  title and the PWA app badge.
 - New-session sheet offers preset rows, project chips (fills the working directory) and a free-text
   cwd with recent-cwd chips.
 
@@ -97,8 +101,11 @@ rename, queue item/edit, diff, commands, command-input, plus dialogs (question/a
   (`retryAttachment`).
 - Approval cards show bounded, secret-scrubbed context (`argsPreview`, `argsKind`, `detail.path`).
 - Question cards mirror the desktop composer's flow (see below), not a stacked form.
-- Cross-session pending interactions appear in a notice bar with an **Open** action; a card only
-  renders in its owning session.
+- Cross-session pending interactions appear in a notice bar with an **Open** action and in the
+  sessions inbox; a card only renders in its owning session.
+- When **App lock** is on, approvals and answers also require a biometric check within the last
+  2 minutes (decision lock). Reading and scrolling stay free; the overlay explains that the tap is
+  being verified. A view-only device can read but its approval controls stay disabled.
 - Queue strip supports edit/remove/steer and Queue vs Steer for the next send.
 
 Ideas from the reference chat client, and what was intentionally not adopted, are recorded in

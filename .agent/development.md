@@ -28,7 +28,7 @@ Run from the repository root. These must stay green before any commit.
 | `node dev/static-check.mjs` | served shell/assets, content types, `no-store`, CSP/security headers, PWA surface, share target |
 | `node dev/client-check.mjs` | executes the client bundle against a fake module loader + React shim, asserts slot registrations |
 | `node dev/desk-auth-check.mjs` | desktop pairing endpoint loopback/desk-key policy and same-origin route |
-| `node --test dev/unit/auth.test.mjs dev/unit/server-upload.test.mjs` | unit level: constant-time compare, token one-shot, PIN lockout, cookie tamper/expiry, state import, HTTP upload auth/bytes |
+| `node --test dev/unit/auth.test.mjs dev/unit/server-upload.test.mjs dev/unit/lock.test.mjs` | unit level: constant-time compare, token one-shot, PIN lockout, cookie tamper/expiry, state import, HTTP upload auth/bytes |
 | `node dev/toggle-check.mjs` | the on/off switch closes and reopens the listener |
 
 ## Live checks

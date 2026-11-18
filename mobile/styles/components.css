@@ -4162,6 +4162,76 @@
   color: var(--text-4);
 }
 
+.sheet-filters {
+  display: flex;
+  gap: 8px;
+  margin: 8px 12px 2px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+
+.sheet-filters::-webkit-scrollbar {
+  display: none;
+}
+
+.filter-chip {
+  flex: none;
+  padding: 6px 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-3);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.filter-chip.is-active {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--bg);
+}
+
+.filter-chip:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.needs-section {
+  margin: 4px 12px 10px;
+  padding: 2px 0 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.needs-section .sheet-section {
+  margin: 6px 0;
+}
+
+.row.is-needs .row-icon {
+  color: var(--warn);
+}
+
+.row-tag.is-needs {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+@keyframes needs-flash {
+  0% {
+    background: var(--warn-soft);
+  }
+  100% {
+    background: transparent;
+  }
+}
+
+.is-attention {
+  animation: needs-flash 1.4s var(--ease-out) 1;
+}
+
 .sheet-section {
   margin: 18px 12px 6px;
   font-family: var(--font-mono);

@@ -110,7 +110,7 @@ const required = [
   'server/frames/queue.js',
   'server/frames/sessions.js',
   'server/frames/settings.js',
-  'mobile/lib/constants.js', 'mobile/lib/errors.js', 'mobile/lib/format.js', 'mobile/model/question.js', 'mobile/model/history.js',
+  'mobile/lib/constants.js', 'mobile/lib/errors.js', 'mobile/lib/lock.js', 'mobile/lib/format.js', 'mobile/model/question.js', 'mobile/model/history.js',
   'mobile/manifest.webmanifest', 'mobile/sw.js', 'mobile/favicon.svg',
   'mobile/icons/icon-192.png', 'mobile/icons/icon-512.png',
   'mobile/icons/icon-maskable-512.png', 'mobile/icons/apple-touch-icon.png',

@@ -16,6 +16,7 @@ const modulePaths = [
   '../protocol.js',
   'lib/constants.js',
   'lib/errors.js',
+  'lib/lock.js',
   'lib/format.js',
   'model/question.js',
   'model/history.js',

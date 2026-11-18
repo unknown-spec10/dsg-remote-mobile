@@ -58,6 +58,10 @@ the desktop-style project grouping, the chat surface and the Host command palett
   numbered or checkbox options, a "Recommended" badge and preselection, a free-text answer,
   per-question Skip, and inline completion feedback. Plan-review requests render as an
   Approve / Request changes decision.
+- **Needs-you inbox** — unresolved approvals and questions across every session, with a session
+  badge, All/Needs you/Running filters, a title count and a PWA app badge.
+- **Decision lock** — when app lock is on, approving or answering requires a biometric check within
+  the last two minutes; reading stays free. Devices can be view-only.
 - **Activity** — live tool cards, and the session's changed files with unified diffs for text
   files (live sessions only).
 - **Context ring** — used/window tokens draw a small progress ring around the header menu button

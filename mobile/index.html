@@ -18,10 +18,10 @@
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <!-- Theme resolution lives in app.js: the Host serves a strict
        script-src 'self' CSP, so this page intentionally carries no inline script. -->
-  <link rel="stylesheet" href="/styles/tokens.css?v=28">
-  <link rel="stylesheet" href="/styles/base.css?v=28">
-  <link rel="stylesheet" href="/styles/components.css?v=28">
-  <link rel="stylesheet" href="/styles/overrides.css?v=28">
+  <link rel="stylesheet" href="/styles/tokens.css?v=29">
+  <link rel="stylesheet" href="/styles/base.css?v=29">
+  <link rel="stylesheet" href="/styles/components.css?v=29">
+  <link rel="stylesheet" href="/styles/overrides.css?v=29">
 </head>
 <body>
   <!-- Icon sprite: kept inline so the SPA stays a single network round-trip and
@@ -359,7 +359,7 @@
         <svg class="logo-glyph" aria-hidden="true"><use href="#i-mark"></use></svg>
       </div>
       <h2 class="app-lock-title" id="app-lock-title">DSH Remote is locked</h2>
-      <p class="app-lock-text">Unlock with this phone's biometrics or screen lock to see the session.</p>
+      <p class="app-lock-text" id="app-lock-text">Unlock with this phone's biometrics or screen lock to see the session.</p>
       <button class="btn btn-primary btn-block" id="app-lock-unlock" type="button">Unlock</button>
       <p class="app-lock-error" id="app-lock-error" role="alert" hidden></p>
       <p class="app-lock-recovery">Can't unlock? Revoke this device from the desktop pairing panel and pair again.</p>
@@ -370,7 +370,7 @@
 
   <noscript><p class="noscript">DSH Remote needs JavaScript enabled.</p></noscript>
   <div id="sr-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="/app.js?v=28" defer></script>
+  <script type="module" src="/app.js?v=29" defer></script>
 </body>
 </html>
 

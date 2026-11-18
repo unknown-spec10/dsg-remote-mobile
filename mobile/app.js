@@ -3,8 +3,8 @@ import {
   HISTORY_MAX_LIMIT,
   MAX_ATTACHMENTS,
   MAX_UPLOAD_BYTES
-} from './protocol.js?v=28';
-import { HISTORY_PAGE, MAX_TOOL_OUTPUT } from './lib/constants.js?v=28';
+} from './protocol.js?v=29';
+import { HISTORY_PAGE, MAX_TOOL_OUTPUT } from './lib/constants.js?v=29';
 import {
   fmtClock,
   fmtMsgTime,
@@ -14,9 +14,10 @@ import {
   formatElapsed,
   isoTime,
   timeAgo
-} from './lib/format.js?v=28';
-import { debugError, describeServerError, setDebugLogging } from './lib/errors.js?v=28';
-import { normalizeHistoryItem } from './model/history.js?v=28';
+} from './lib/format.js?v=29';
+import { debugError, describeServerError, setDebugLogging } from './lib/errors.js?v=29';
+import { DECISION_GRACE_MS, decisionLockRequired } from './lib/lock.js?v=29';
+import { normalizeHistoryItem } from './model/history.js?v=29';
 import {
   answerForQuestion,
   answerSummary,
@@ -43,7 +44,7 @@ import {
   questionIndex,
   questionKey,
   recommendedOptions
-} from './model/question.js?v=28';
+} from './model/question.js?v=29';
 /* ==========================================================================
    DSH Remote — mobile SPA
    Vanilla JS, zero dependencies, no build step.
@@ -354,6 +355,7 @@ import {
     cwdDraft: '',
     cwdRecents: [],
     sessionQuery: '',
+    sessionFilter: 'all',
     actionItem: null,
 
     /* Project workspaces (owning registry) and the archived-session toggle. */
@@ -569,6 +571,7 @@ import {
       'menu-context-label',
       'changes-panel',
       'app-lock',
+      'app-lock-text',
       'app-lock-unlock',
       'app-lock-error',
       'prompt-mode',
@@ -1803,6 +1806,9 @@ import {
     closeSheet();
     scrollToBottom(false);
     applyShareDraft();
+    if (S.pendingFocusInteraction) {
+      setTimeout(focusPendingInteraction, 80);
+    }
   }
 
   function onHistory(frame) {
@@ -2717,23 +2723,115 @@ import {
     );
   }
 
-  /** Pending interactions owned by another session, surfaced as a global bar. */
-  function pendingOtherInteractions() {
+  /** Every unresolved interaction, across sessions: the "needs you" set. */
+  function pendingInteractions() {
     var out = [];
     S.approvals.forEach(function (item) {
       if (item.resolved) return;
-      if (!S.activeSessionId || !item.sessionId || item.sessionId === S.activeSessionId) return;
       out.push({ kind: 'approval', item: item });
     });
     S.questions.forEach(function (item) {
       if (!isQuestionReady(item)) return;
-      if (!S.activeSessionId || !item.sessionId || item.sessionId === S.activeSessionId) return;
       out.push({ kind: 'question', item: item });
+    });
+    out.sort(function (a, b) {
+      return (a.item.ts || 0) - (b.item.ts || 0);
     });
     return out;
   }
 
+  function needsYouForSession(sessionId) {
+    if (!sessionId) return 0;
+    var count = 0;
+    pendingInteractions().forEach(function (entry) {
+      if (entry.item.sessionId === sessionId) count += 1;
+    });
+    return count;
+  }
+
+  function syncNeedsYou() {
+    var count = pendingInteractions().length;
+    S.needsYouCount = count;
+    try {
+      document.documentElement.setAttribute('data-needs-you', String(count));
+    } catch (err) {
+      /* ignore */
+    }
+    try {
+      if (count > 0 && typeof navigator.setAppBadge === 'function') {
+        navigator.setAppBadge(count).catch(function () {});
+      } else if (count === 0 && typeof navigator.clearAppBadge === 'function') {
+        navigator.clearAppBadge().catch(function () {});
+      }
+    } catch (err) {
+      /* Badging API is best effort */
+    }
+    setAttention(count > 0);
+  }
+
+  function focusInteractionNode(entry) {
+    if (!entry || !entry.item) return;
+    var target =
+      entry.kind === 'approval'
+        ? findApprovalMessage(entry.item.requestId)
+        : findQuestionItem(entry.item.requestId, entry.item.callId);
+    if (!target || !target.node) {
+      toast('That item is no longer open.');
+      renderSessionNotice();
+      return;
+    }
+    target.node.scrollIntoView({
+      block: 'center',
+      behavior: reduceMotion ? 'auto' : 'smooth'
+    });
+    target.node.classList.add('is-attention');
+    setTimeout(function () {
+      target.node.classList.remove('is-attention');
+    }, 1800);
+  }
+
+  function focusPendingInteraction() {
+    var pending = S.pendingFocusInteraction;
+    S.pendingFocusInteraction = null;
+    if (!pending) return;
+    var item =
+      pending.kind === 'approval'
+        ? S.approvals.get(pending.requestId)
+        : findQuestionItem(pending.requestId, pending.callId);
+    if (!item) return;
+    focusInteractionNode({ kind: pending.kind, item: item });
+  }
+
+  /** Open the owning session (if needed) and reveal the card. */
+  function openInteraction(entry) {
+    if (!entry || !entry.item) return;
+    var item = entry.item;
+    closeSheet();
+    if (item.sessionId && item.sessionId !== S.activeSessionId) {
+      S.pendingFocusInteraction = {
+        kind: entry.kind,
+        requestId: item.requestId || null,
+        callId: item.callId || null
+      };
+      openSession(item.sessionId);
+      return;
+    }
+    focusInteractionNode(entry);
+  }
+
+  /** Pending interactions owned by another session, surfaced as a global bar. */
+  function pendingOtherInteractions() {
+    return pendingInteractions().filter(function (entry) {
+      return (
+        S.activeSessionId &&
+        entry.item.sessionId &&
+        entry.item.sessionId !== S.activeSessionId
+      );
+    });
+  }
+
   function renderSessionNotice() {
+    syncNeedsYou();
     var existing = document.getElementById('session-notice');
     var pending = pendingOtherInteractions();
     if (!pending.length) {
@@ -3054,6 +3152,13 @@ import {
   }
 
   function sendQuestionAnswer(item, answers) {
+    if (!item || item.status !== 'pending') return;
+    requireDecisionUnlock('Verify to send this answer.', function () {
+      sendQuestionAnswerNow(item, answers);
+    });
+  }
+
+  function sendQuestionAnswerNow(item, answers) {
     if (!item || item.status !== 'pending') return;
     if (S.conn !== 'online') {
       item.error = 'Cannot submit right now; try again in a moment.';
@@ -5127,6 +5232,19 @@ import {
       );
       return;
     }
+    requireDecisionUnlock('Verify to approve this action.', function () {
+      answerApprovalNow(item, decision);
+    });
+  }
+
+  function answerApprovalNow(item, decision) {
+    if (!item || item.resolved || item.answering) return;
+    if (!deviceCanApprove()) {
+      toast(
+        "This device can't answer approvals — answer on the desktop or another phone."
+      );
+      return;
+    }
     if (S.conn !== 'online') {
       toast('Still reconnecting — try again in a moment.');
       return;
@@ -7115,6 +7233,8 @@ import {
       /* aria-modal alone does not stop Tab from reaching the page behind. */
       if (refs.app) refs.app.setAttribute('inert', '');
       window.requestAnimationFrame(function () {
+        /* The sheet may already be closed by the time this frame runs. */
+        if (S.sheet !== kind || refs.sheet.hidden) return;
         refs.scrim.classList.add('is-open');
         refs.sheet.classList.add('is-open');
         try {
@@ -7329,6 +7449,15 @@ import {
     if (preset) meta.push(preset);
     var label = session.title || 'Untitled session';
     var trailing = el('span', { class: 'row-meta' });
+    var needs = needsYouForSession(session.id);
+    if (needs > 0) {
+      trailing.appendChild(
+        el('span', {
+          class: 'row-tag is-needs',
+          text: needs > 1 ? needs + ' need you' : 'Needs you'
+        })
+      );
+    }
     if (session.pinned) {
       trailing.appendChild(
         el('span', { class: 'row-pin', attrs: { 'aria-label': 'Pinned' } }, icon('pin'))
@@ -7355,7 +7484,11 @@ import {
       }
     });
     if (session.archived) node.classList.add('is-archived');
-    node.setAttribute('data-search', label + ' ' + (preset || ''));
+    if (needs > 0) node.classList.add('is-needs');
+    node.setAttribute(
+      'data-search',
+      label + ' ' + (preset || '') + (needs > 0 ? ' needs you' : '')
+    );
     return node;
   }
 
@@ -7392,6 +7525,8 @@ import {
       S.sessions.length ? S.sessions.length + ' in this Harness' : 'No sessions yet'
     );
     var body = refs.sheetBody;
+    /* Filter chips rebuild this sheet in place. */
+    body.replaceChildren();
 
     body.appendChild(
       row({
@@ -7404,6 +7539,44 @@ import {
         }
       })
     );
+
+    var pendingNow = pendingInteractions();
+    if (pendingNow.length && !S.sessionQuery) {
+      var needsSection = el('div', {
+        class: 'sheet-session-section needs-section'
+      });
+      needsSection.appendChild(
+        el('p', {
+          class: 'sheet-section',
+          text: 'Needs you · ' + pendingNow.length
+        })
+      );
+      pendingNow.forEach(function (entry) {
+        var item = entry.item;
+        var sessionTitle = sessionLabelFor(item.sessionId) || 'Session';
+        var detail =
+          entry.kind === 'approval'
+            ? item.displayReason || item.reason || item.argsPreview || 'Waiting for your decision'
+            : firstQuestionText(item.questions);
+        if (String(detail).length > 90) detail = String(detail).slice(0, 88) + '…';
+        needsSection.appendChild(
+          row({
+            icon: 'alert',
+            title:
+              (entry.kind === 'approval' ? 'Approval · ' + (item.toolName || 'tool') : 'Question · ' + sessionTitle),
+            sub: sessionTitle + ' · ' + detail,
+            trailing: el('span', {
+              class: 'row-tag is-needs',
+              text: timeAgo(item.ts)
+            }),
+            onClick: function () {
+              openInteraction(entry);
+            }
+          })
+        );
+      });
+      body.appendChild(needsSection);
+    }
 
     if (!S.sessions.length) {
       body.appendChild(
@@ -7426,6 +7599,31 @@ import {
       search.value = S.sessionQuery || '';
       body.appendChild(search);
 
+      var filterBar = el('div', {
+        class: 'sheet-filters',
+        attrs: { role: 'group', 'aria-label': 'Filter sessions' }
+      });
+      [
+        ['all', 'All'],
+        ['needs', pendingNow.length ? 'Needs you · ' + pendingNow.length : 'Needs you'],
+        ['running', 'Running']
+      ].forEach(function (option) {
+        var chip = el('button', {
+          class: 'filter-chip' + (S.sessionFilter === option[0] ? ' is-active' : ''),
+          attrs: {
+            type: 'button',
+            'aria-pressed': S.sessionFilter === option[0] ? 'true' : 'false'
+          },
+          text: option[1]
+        });
+        chip.addEventListener('click', function () {
+          S.sessionFilter = option[0];
+          buildSessionsSheet();
+        });
+        filterBar.appendChild(chip);
+      });
+      body.appendChild(filterBar);
+
       var foundBox = el('div', {
         class: 'sheet-found',
         attrs: { id: 'session-found' }
@@ -7439,7 +7637,12 @@ import {
       body.appendChild(listBox);
       var noMatch = el('p', {
         class: 'sheet-note',
-        text: 'No sessions match that search.',
+        text:
+          S.sessionFilter === 'needs'
+            ? 'No sessions need you right now.'
+            : S.sessionFilter === 'running'
+              ? 'Nothing is running right now.'
+              : 'No sessions match that search.',
         attrs: { id: 'session-no-match' }
       });
       noMatch.hidden = true;
@@ -7447,7 +7650,10 @@ import {
 
       var sectionNodes = [];
       var visibleSessions = S.sessions.filter(function (session) {
-        return !session.archived;
+        if (session.archived) return false;
+        if (S.sessionFilter === 'running') return !!session.running;
+        if (S.sessionFilter === 'needs') return needsYouForSession(session.id) > 0;
+        return true;
       });
       var archivedSessions = S.sessions.filter(function (session) {
         return !!session.archived;
@@ -8424,11 +8630,36 @@ import {
         sub: !appLockSupported()
           ? 'Needs HTTPS (Tailscale) and a biometric-capable browser.'
           : appLock.enabled
-            ? 'Locks after 5 min or 30 s in the background'
+            ? 'Locks after 5 min; decisions need a fresh unlock (2 min)'
             : 'Require biometrics to open the app',
         trailing: switchNode(appLock.enabled, 'App lock'),
         disabled: !appLockSupported(),
         onClick: toggleAppLock
+      })
+    );
+    if (appLock.enabled) {
+      body.appendChild(
+        row({
+          icon: 'lock',
+          title: 'Decision lock',
+          sub: 'Approvals and answers need a recent biometric check'
+        })
+      );
+    }
+    body.appendChild(
+      row({
+        icon: 'device',
+        title: deviceCanApprove() ? 'Controller' : 'View only',
+        sub: deviceCanApprove()
+          ? 'This phone can approve actions'
+          : 'Approvals must be answered on another device',
+        trailing: el('span', {
+          class: 'row-meta',
+          text: deviceCanApprove() ? 'Can approve' : 'Read only'
+        }),
+        onClick: function () {
+          toast('Change this device’s role from the desktop pairing panel.');
+        }
       })
     );
 
@@ -8464,7 +8695,7 @@ import {
       el(
         'span',
         { class: 'mono' },
-        deviceName + ' · ' + (S.conn === 'online' ? 'Connected' : 'Disconnected') +
+        deviceName + (deviceCanApprove() ? '' : ' · view only') + ' · ' + (S.conn === 'online' ? 'Connected' : 'Disconnected') +
           ' · v' + (S.version || FALLBACK_VERSION)
       )
     );
@@ -9377,8 +9608,13 @@ async function enablePushNotifications() {
 
   function setAttention(on) {
     S.attention = !!on;
+    var count = Number(S.needsYouCount) || 0;
     try {
-      document.title = S.attention ? '● ' + ATTENTION_TITLE : ATTENTION_TITLE;
+      document.title = count > 0
+        ? '(' + count + ') ' + ATTENTION_TITLE
+        : S.attention
+          ? '● ' + ATTENTION_TITLE
+          : ATTENTION_TITLE;
     } catch (err) {
       /* ignore */
     }
@@ -10934,9 +11170,15 @@ async function enablePushNotifications() {
     return false;
   }
 
-  function showLockOverlay() {
+  var DEFAULT_LOCK_TEXT =
+    "Unlock with this phone's biometrics or screen lock to see the session.";
+
+  function showLockOverlay(message) {
     var overlay = refs.appLock;
     if (!overlay) return;
+    if (refs.appLockText) {
+      refs.appLockText.textContent = message || DEFAULT_LOCK_TEXT;
+    }
     overlay.hidden = false;
     window.requestAnimationFrame(function () {
       overlay.classList.add('is-open');
@@ -10980,12 +11222,57 @@ async function enablePushNotifications() {
     }
   }
 
-  function lockAppNow() {
+  function lockAppNow(message) {
     if (!appLock.enabled || appLock.locked) return;
     closeSheet();
     appLock.locked = true;
     appLock.sessionVerified = false;
-    showLockOverlay();
+    showLockOverlay(message);
+  }
+
+  function decisionLockRequiredNow() {
+    return decisionLockRequired(
+      {
+        enabled: appLock.enabled,
+        supported: appLockSupported(),
+        credentialId: appLock.credentialId,
+        locked: appLock.locked,
+        sessionVerified: appLock.sessionVerified,
+        unlockedAt: appLock.unlockedAt
+      },
+      Date.now(),
+      DECISION_GRACE_MS
+    );
+  }
+
+  /**
+   * Run a decision now, or after a fresh biometric check. Reading is free;
+   * approving or answering after the grace window needs a recent unlock.
+   */
+  function requireDecisionUnlock(message, action) {
+    if (!decisionLockRequiredNow()) {
+      action();
+      return;
+    }
+    S.pendingDecision = action;
+    if (appLock.locked) {
+      showLockOverlay(message);
+      return;
+    }
+    appLock.locked = true;
+    appLock.sessionVerified = false;
+    showLockOverlay(message);
+  }
+
+  function runPendingDecision() {
+    var action = S.pendingDecision;
+    S.pendingDecision = null;
+    if (typeof action !== 'function') return;
+    try {
+      action();
+    } catch (err) {
+      debugError('decision-unlock', err);
+    }
   }
 
   function maybeLockOnColdStart() {
@@ -11084,6 +11371,7 @@ async function enablePushNotifications() {
       appLock.busy = false;
       if (ok) {
         hideLockOverlay(false);
+        runPendingDecision();
         return;
       }
       if (refs.appLockUnlock) {

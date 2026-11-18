@@ -247,6 +247,58 @@ try {
   check('closing the sheet releases inert', sheetClosed.inert, false)
   check('closing the sheet restores focus to the opener', sheetClosed.focusRestored, true)
 
+  // --- Needs-you inbox, attention badges and session filters ----------------
+  await evaluate(`(() => {
+    const input = document.getElementById('composer-input');
+    input.value = 'cross-session fixture';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    document.getElementById('btn-send').click();
+  })()`)
+  await waitForExpression("Number(document.documentElement.getAttribute('data-needs-you')) >= 2", 20000)
+  const needsMeta = await evaluate(`({
+    count: Number(document.documentElement.getAttribute('data-needs-you')) || 0,
+    title: document.title,
+  })`)
+  check('pending decisions across sessions are counted', needsMeta.count >= 2, true)
+  check('the document title carries the pending count', /^\(\d+\) /.test(needsMeta.title), true)
+
+  await evaluate("document.getElementById('btn-sessions').focus(); document.getElementById('btn-sessions').click()")
+  await waitForExpression("!document.getElementById('sheet').hidden", 5000)
+  const inbox = await evaluate(`(() => {
+    const section = document.querySelector('.needs-section');
+    const rows = section ? [...section.querySelectorAll('.row')] : [];
+    const chips = [...document.querySelectorAll('.filter-chip')].map((chip) => chip.textContent.trim());
+    return {
+      hasSection: !!section,
+      rows: rows.length,
+      chips,
+      needsRows: document.querySelectorAll('.sheet-session-list .row.is-needs').length,
+    };
+  })()`)
+  check('the sessions sheet has a needs-you inbox', inbox.hasSection, true)
+  check('the inbox lists each pending decision', inbox.rows >= 2, true)
+  check('session rows carry a needs-you badge', inbox.needsRows > 0, true)
+  check('filters include All / Needs you / Running', inbox.chips.length, 3)
+  await shot('needs-you.png')
+
+  await evaluate(`[...document.querySelectorAll('.filter-chip')].find((chip) => chip.textContent.indexOf('Needs you') === 0).click()`)
+  const filtered = await evaluate(`(() => {
+    const rows = [...document.querySelectorAll('.sheet-session-list .row')].filter((row) => !row.hidden);
+    return {
+      pressed: document.querySelector('.filter-chip.is-active')?.textContent.trim(),
+      allNeed: rows.every((row) => row.classList.contains('is-needs')),
+    };
+  })()`)
+  check('the Needs you filter is pressed', /^Needs you/.test(filtered.pressed), true)
+  check('the filter only shows sessions that need you', filtered.allNeed, true)
+
+  await evaluate(`(() => {
+    const rows = [...document.querySelectorAll('.needs-section .row')];
+    if (rows[1]) rows[1].click();
+  })()`)
+  await waitForExpression("document.getElementById('sheet').hidden && !!document.querySelector('.is-attention')", 15000)
+  check('opening an inbox row reveals the owning card', true, true)
+
   // --- A failed upload keeps the file with an inline retry -------------------
   await evaluate(`(() => {
     const input = document.querySelector('.attach-input');
