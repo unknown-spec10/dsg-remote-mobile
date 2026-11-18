@@ -657,8 +657,23 @@ function splitChunks(text) {
   return text.match(/\s*\S+/g) || [text];
 }
 
-async function streamAssistant(sessionId, turn, step, text, runToken) {
+async function streamAssistant(sessionId, turn, step, text, runToken, reasoning) {
   broadcast({ type: 'assistant.start', sessionId, turn, step });
+  /* A short reasoning phase for prompts that ask for it, including a pause so
+     the live "Thinking · Ns" timer is observable in a browser check. */
+  if (reasoning) {
+    for (const chunk of splitChunks(reasoning)) {
+      if (runToken.cancelled) break;
+      broadcast({
+        type: 'assistant.delta',
+        sessionId,
+        text: '',
+        reasoning: chunk
+      });
+      await sleep(35);
+    }
+    if (!runToken.cancelled) await sleep(900);
+  }
   const chunks = splitChunks(text);
   let accumulated = '';
   for (const chunk of chunks) {
@@ -1029,7 +1044,10 @@ async function runTurn(sessionId, promptText, attachments) {
       turn,
       1,
       firstStepText(promptText, attachments),
-      runToken
+      runToken,
+      /think|reason/i.test(promptText)
+        ? 'Weighing the next step before answering.\n\n- check the workspace state\n- confirm the target'
+        : null
     );
     appendHistory(sessionId, {
       id: nextHistoryId('assistant'),
@@ -1085,7 +1103,7 @@ async function runTurn(sessionId, promptText, attachments) {
       argsPreview,
       detail: { command: argsPreview, cwd: 'C:\\workspace\\demo' }
     });
-    await sleep(850);
+    await sleep(2600);
     if (runToken.cancelled) return;
     broadcast({
       type: 'tool.end',
@@ -2855,3 +2873,4 @@ function shutdown() {
 
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
+

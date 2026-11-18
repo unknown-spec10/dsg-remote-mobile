@@ -15,6 +15,7 @@ phone's zero-dependency DOM code.
 | Sticky-follow the bottom with a `ResizeObserver` on both the content and the scroller, and release the follow state only on an upward user scroll | `components/messages/MessageList.tsx` | `bindScroll` observes `#chat-scroll` and `#messages`; `onChatScroll` compares against the previous `scrollTop` so a reflow cannot silently unpin the reader |
 | Mobile viewport: track `visualViewport`, ignore pinch zoom, reset to the CSS height on blur, recalibrate a frame later for Safari | `app/viewport.ts` (`useMobileViewport`) | `syncViewportHeight`: `--app-h` follows `visualViewport.height` only while an editable is focused, is removed otherwise (falls back to `100dvh`), and skips `scale !== 1` |
 | Keep a failed attachment in place with an inline retry that re-queues the same file | `services/chat/drafts.ts` (`retryDraftAttachment`), `ChatInput.tsx` | `retryAttachment` in `mobile/app.js` plus the retry chip in `renderAttachments`; covered by `dev/composer-ui-check.mjs` (mock `RM_UPLOAD_FAIL_FIRST=1`) |
+| Thinking/tool timeline presentation: a live active state, elapsed time and a folded summary | `components/messages/ReplyArea.tsx`, `view.ts` (`getAreaTitle`, `getTotalThinkingSeconds`), `ReplyArea.module.css` | `reasoningLabel`/`refreshReasoningHeader` in `mobile/app.js`: pulsing dot, shimmering `Thinking · Ns` clock, `Thought for N seconds` after the answer starts, automatic fold that respects a manual toggle; running tool cards add a shimmer plus a live elapsed timer until the Host duration arrives. Covered by `dev/composer-ui-check.mjs` |
 
 ## Considered, not adopted
 
@@ -28,9 +29,6 @@ phone's zero-dependency DOM code.
 - **Read aloud.** The demo has a full read-aloud service (sentence highlighting, seek, stop on
   send). A small `speechSynthesis` toggle on assistant messages would be dependency-free and
   useful on a phone; not implemented yet.
-- **Thinking/tool step timeline with elapsed time, shimmer and per-step collapse.** Our reasoning
-  block and Activity view are simpler; the timeline is a presentation upgrade rather than a new
-  capability.
 - **Search citations, math (KaTeX), Mermaid, Prism language packs.** These pull dependencies and
   parsing weight against the plugin's zero-dependency budget; the Host already renders a richer
   transcript on the desktop.

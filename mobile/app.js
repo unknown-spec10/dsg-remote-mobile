@@ -1071,7 +1071,10 @@
     updatePinSlots();
     updateActivityBadge();
     setInterval(function () {
-      if (S.phase === 'app' && S.session && S.session.running) renderHeaderState();
+      if (S.phase === 'app' && S.session && S.session.running) {
+        renderHeaderState();
+        updateLiveTimers();
+      }
     }, 1000);
     boot();
   }
@@ -2003,6 +2006,10 @@
       turn: frame.turn,
       step: frame.step,
       ts: Date.now(),
+      startedAt: Date.now(),
+      reasoningStartedAt: 0,
+      reasoningEndedAt: 0,
+      reasonUserToggled: false,
       _textDirty: false,
       _reasonDirty: false
     };
@@ -2037,6 +2044,7 @@
     }
     if (typeof frame.reasoning === 'string' && frame.reasoning) {
       item.reasoning = (item.reasoning || '') + frame.reasoning;
+      if (!item.reasoningStartedAt) item.reasoningStartedAt = Date.now();
       item._reasonDirty = true;
     }
     schedulePaintLive();
@@ -2071,11 +2079,64 @@
     clearTimeout(item._reasonTimer);
     item._mdTimer = 0;
     item._reasonTimer = 0;
+    endReasoningClock(item);
+    refreshReasoningHeader(item);
+    if (item.reasonItem && item.reasoning && !item.text && !item.reasonUserToggled) {
+      /* Nothing followed the reasoning, so leave it open to read. */
+      item.reasonItem.open = true;
+    }
     if (item.node) item.node.classList.remove('is-streaming');
     if (item.mdEl) item.mdEl.replaceChildren(renderMarkdown(item.text || ''));
     if (item.reasonItem) item.reasonItem.hidden = !item.reasoning;
     if (item.reasonBody && item.reasoning) {
       item.reasonBody.replaceChildren(renderMarkdown(item.reasoning));
+    }
+  }
+
+  function reasoningElapsedMs(item) {
+    var start = item.reasoningStartedAt || item.startedAt || item.ts || Date.now();
+    var end = item.reasoningEndedAt || Date.now();
+    return Math.max(0, end - start);
+  }
+
+  function reasoningActive(item) {
+    return !!(item && item.streaming && item.reasoning && !item.reasoningEndedAt);
+  }
+
+  function reasoningLabel(item) {
+    if (!item.reasoning && !item.reasoningStartedAt) return 'Reasoning';
+    var seconds = Math.max(1, Math.round(reasoningElapsedMs(item) / 1000));
+    if (reasoningActive(item)) return 'Thinking · ' + seconds + 's';
+    return 'Thought for ' + seconds + (seconds === 1 ? ' second' : ' seconds');
+  }
+
+  function refreshReasoningHeader(item) {
+    if (!item || !item.reasonTitleEl) return;
+    var active = reasoningActive(item);
+    var label = reasoningLabel(item);
+    if (item.reasonTitleEl.textContent !== label) {
+      item.reasonTitleEl.textContent = label;
+    }
+    item.reasonTitleEl.classList.toggle('is-shimmer', active);
+    if (item.reasonItem) item.reasonItem.classList.toggle('is-active', active);
+  }
+
+  function endReasoningClock(item) {
+    if (!item || item.reasoningEndedAt || !item.reasoning) return;
+    item.reasoningEndedAt = Date.now();
+    refreshReasoningHeader(item);
+  }
+
+  /** One per-second tick for the live reasoning clock and running tool timers. */
+  function updateLiveTimers() {
+    if (S.live) refreshReasoningHeader(S.live);
+    for (var i = 0; i < S.messages.length; i += 1) {
+      var item = S.messages[i];
+      if (!item || item.kind !== 'tool') continue;
+      if (item.ok !== null && item.ok !== undefined) continue;
+      if (!item.startedAt || !item.node) continue;
+      var label = item.node.querySelector('[data-tool-elapsed]');
+      if (label) label.textContent = formatElapsed(Date.now() - item.startedAt);
     }
   }
 
@@ -2125,9 +2186,16 @@
   function paintLive() {
     var item = S.live;
     if (!item || !item.node) return;
+    /* The answer has started: stop the thinking clock and fold the reasoning
+       away unless the reader opened it themselves. */
+    if (item.text && item.reasoning && !item.reasoningEndedAt) {
+      endReasoningClock(item);
+      if (!item.reasonUserToggled && item.reasonItem) item.reasonItem.open = false;
+    }
     if (item.reasonItem) {
       if (item.reasoning) {
         item.reasonItem.hidden = false;
+        refreshReasoningHeader(item);
         paintLiveMarkdown(
           item,
           item.reasonBody,
@@ -2137,7 +2205,9 @@
           '_reasonTimer',
           false
         );
-        if (!item.text) item.reasonItem.open = true;
+        if (!item.text && !item.reasoningEndedAt && !item.reasonUserToggled) {
+          item.reasonItem.open = true;
+        }
       } else {
         item.reasonItem.hidden = true;
       }
@@ -2164,6 +2234,11 @@
     }
     if (frame.sessionId !== S.activeSessionId) return;
     S.typing = false;
+    /* A tool call ends the thinking phase even when no answer text preceded it. */
+    if (S.live) {
+      endReasoningClock(S.live);
+      if (!S.live.reasonUserToggled && S.live.reasonItem) S.live.reasonItem.open = false;
+    }
     var callId = frame.callId || 'call-' + Date.now();
     var item = {
       kind: 'tool',
@@ -2177,6 +2252,7 @@
       ok: null,
       durationMs: null,
       ts: Date.now(),
+      startedAt: Date.now(),
       expanded: false
     };
     S.activeTools.add(callId);
@@ -3997,17 +4073,30 @@
         (item.showTs ? ' is-time-shown' : '')
     });
 
+    var reasoningIsActive = reasoningActive(item);
     var details = el('details', {
-      class: 'reasoning',
+      class: 'reasoning' + (reasoningIsActive ? ' is-active' : ''),
       attrs: { hidden: item.reasoning ? null : '' }
     });
-    details.appendChild(el('summary', { text: 'Reasoning' }));
+    var summary = el('summary', { class: 'reasoning-summary' });
+    summary.appendChild(
+      el('span', { class: 'reasoning-dot', attrs: { 'aria-hidden': 'true' } })
+    );
+    var reasonTitle = el('span', {
+      class: 'reasoning-title' + (reasoningIsActive ? ' is-shimmer' : ''),
+      text: reasoningLabel(item)
+    });
+    summary.appendChild(reasonTitle);
+    details.appendChild(summary);
     var reasonBody = el('div', { class: 'reasoning-body' });
     if (item.reasoning) {
       reasonBody.appendChild(renderMarkdown(item.reasoning));
-      if (item.streaming) details.open = true;
+      if (reasoningIsActive) details.open = true;
     }
     details.appendChild(reasonBody);
+    summary.addEventListener('click', function () {
+      item.reasonUserToggled = true;
+    });
     wrap.appendChild(details);
 
     var md = el('div', { class: 'md' });
@@ -4053,6 +4142,7 @@
     item.mdEl = md;
     item.reasonItem = details;
     item.reasonBody = reasonBody;
+    item.reasonTitleEl = reasonTitle;
     return wrap;
   }
 
@@ -4146,11 +4236,19 @@
   function fillToolSide(side, item) {
     side.replaceChildren();
     if (item.ok === null || item.ok === undefined) {
+      var started = item.startedAt || item.ts || Date.now();
       side.appendChild(
         el('span', { class: 'spin', attrs: { 'aria-label': 'Running' } })
       );
       side.appendChild(
-        el('span', { class: 'tool-status is-running', text: 'Running' })
+        el('span', { class: 'tool-status is-running is-shimmer', text: 'Running' })
+      );
+      side.appendChild(
+        el('span', {
+          class: 'tool-dur is-running',
+          attrs: { 'data-tool-elapsed': '1' },
+          text: formatElapsed(Date.now() - started)
+        })
       );
     } else {
       if (typeof item.durationMs === 'number') {

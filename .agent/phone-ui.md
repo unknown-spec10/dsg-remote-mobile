@@ -63,6 +63,11 @@ rename, queue item/edit, diff, commands, command-input, plus dialogs (question/a
   that is limited to once per measured cost window (capped at 500 ms) so long code blocks do not
   block every frame, while the final answer always renders unthrottled. See
   `paintLiveMarkdown`/`markdown-throttle` in `mobile/app.js`.
+- The reasoning block is a live timeline step: a pulsing dot, a shimmering `Thinking · Ns` title
+  with a one-second clock, then `Thought for N seconds` and an automatic fold when the answer
+  starts (a manual open/close is remembered). Running tool cards shimmer their `Running` label and
+  show a one-second elapsed timer next to it; the finished card switches to the Host's duration.
+  The per-second tick only runs while the session is running.
 - The transcript follows the bottom while pinned: a `ResizeObserver` on the content and the
   scroller re-sticks after image/tool-card growth or a keyboard resize, and only an upward user
   scroll releases the follow state.

@@ -6,7 +6,7 @@
 // Run: node dev/composer-ui-check.mjs   (Chrome path via CHROME_PATH, ports via
 // MOCK_PORT/CDP_PORT; RM_UPLOAD_FAIL_FIRST makes the mock fail the first upload).
 import { spawn } from 'node:child_process'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -121,6 +121,14 @@ try {
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? 'evaluate failed')
     return result.result.value
   }
+  const SHOTS = process.env.RM_SHOTS ? mkdtempSync(join(tmpdir(), 'rm-composer-shots-')) : ''
+  const shot = async (name) => {
+    if (!SHOTS) return
+    const image = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false }, sessionId)
+    writeFileSync(join(SHOTS, name), Buffer.from(image.data, 'base64'))
+    console.log('wrote ' + join(SHOTS, name))
+  }
+
   const waitForExpression = async (expression, timeoutMs = 30000) => {
     const deadline = Date.now() + timeoutMs
     while (Date.now() < deadline) {
@@ -226,6 +234,84 @@ try {
   })()`)
   check('jump returns to the bottom', repinned.atBottom, true)
   check('jump control hides when pinned', repinned.jumpHidden, true)
+
+  // --- Thinking timeline: live clock/shimmer, then a folded duration --------
+  await waitForExpression("document.getElementById('composer-note').textContent === 'Ready'", 30000)
+  await evaluate(`(() => {
+    const input = document.getElementById('composer-input');
+    input.value = 'Think about the next step';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    document.getElementById('btn-send').click();
+  })()`)
+  await waitForExpression("!!document.querySelector('.reasoning.is-active')", 20000)
+  const thinking = await evaluate(`(() => {
+    const details = document.querySelector('.reasoning.is-active');
+    return {
+      open: details.open,
+      title: details.querySelector('.reasoning-title')?.textContent,
+      shimmer: details.querySelector('.reasoning-title')?.classList.contains('is-shimmer'),
+      dot: !!details.querySelector('.reasoning-dot'),
+      body: details.querySelector('.reasoning-body')?.textContent.trim().slice(0, 24),
+    };
+  })()`)
+  check('thinking timeline is active', /^Thinking · \d+s$/.test(thinking.title), true)
+  check('thinking timeline shimmers', thinking.shimmer, true)
+  check('thinking timeline has a step dot', thinking.dot, true)
+  check('thinking timeline is open while active', thinking.open, true)
+  check('thinking timeline renders reasoning text', thinking.body.length > 0, true)
+  await shot('thinking-active.png')
+
+  await waitForExpression("!!document.querySelector('.reasoning:not(.is-active):not([hidden])')", 20000)
+  const thought = await evaluate(`(() => {
+    const list = document.querySelectorAll('.reasoning:not(.is-active):not([hidden])');
+    const details = list[list.length - 1];
+    return {
+      open: details.open,
+      title: details.querySelector('.reasoning-title')?.textContent,
+      shimmer: details.querySelector('.reasoning-title')?.classList.contains('is-shimmer'),
+    };
+  })()`)
+  check('thinking timeline reports its duration', /^Thought for \d+ seconds?$/.test(thought.title), true)
+  check('thinking timeline stops shimmering', thought.shimmer, false)
+  check('thinking timeline folds once the answer starts', thought.open, false)
+
+  // --- A running tool shows a live, shimmering elapsed timer ----------------
+  await waitForExpression("!!document.querySelector('.tool-status.is-running')", 20000)
+  const toolLive = await evaluate(`(() => {
+    const status = document.querySelector('.tool-status.is-running');
+    const card = status.closest('.tool');
+    return {
+      shimmer: status.classList.contains('is-shimmer'),
+      elapsed: card.querySelector('[data-tool-elapsed]')?.textContent,
+    };
+  })()`)
+  check('running tool shimmers', toolLive.shimmer, true)
+  check('running tool shows an elapsed timer', /^\d+s$/.test(toolLive.elapsed), true)
+  await shot('tool-running.png')
+
+  const labels = []
+  for (let i = 0; i < 12; i += 1) {
+    labels.push(await evaluate("document.querySelector('[data-tool-elapsed]')?.textContent"))
+    if (labels.includes('1s')) break
+    await sleep(150)
+  }
+  check('running tool timer advances', labels.includes('1s'), true)
+
+  await waitForExpression(
+    "[...document.querySelectorAll('.tool-status.is-ok')].length > 0",
+    20000
+  )
+  await sleep(250)
+  const toolDone = await evaluate(`(() => {
+    const list = document.querySelectorAll('.tool-status.is-ok');
+    const card = list[list.length - 1].closest('.tool');
+    return {
+      elapsedGone: !card.querySelector('[data-tool-elapsed]'),
+      duration: card.querySelector('.tool-dur')?.textContent,
+    };
+  })()`)
+  check('tool timer stops when the call ends', toolDone.elapsedGone, true)
+  check('finished tool shows its duration', toolDone.duration, '812ms')
 
   if (failures.length) {
     console.log(`FAIL composer UI (${failures.length} of ${checks}):\n- ${failures.join('\n- ')}`)
