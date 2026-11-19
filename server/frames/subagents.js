@@ -21,8 +21,16 @@ export const subagentsFrameMethods = {
     if (typeof frame.subagentId !== 'string' || frame.subagentId.length === 0) {
       throw new Error('subagentId required')
     }
+    if (typeof frame.sessionId !== 'string' || frame.sessionId.length === 0) {
+      throw new Error('sessionId required')
+    }
     const limit = Number.isInteger(frame.limit) ? Math.min(Math.max(frame.limit, 1), 200) : 100
-    const result = await this.callBridgeResult('history', frame.subagentId, { limit })
+    const result = await this.callBridgeResult(
+      'subagentHistory',
+      frame.sessionId,
+      frame.subagentId,
+      { limit },
+    )
     if (!result.ok) {
       peer.sendObject({ type: 'error', code: result.code, message: result.message })
       return

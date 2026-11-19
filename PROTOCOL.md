@@ -369,7 +369,11 @@ cold-safe `subagents.listDescendants` catalog, falling back to persisted summari
 `origin` is `"subagent"`. Rows are read-only and carry `id`, `parentId`, `depth`, `label`,
 `mode` (`one-shot|external|continuable|unknown`), `title`, `running`, `status`
 (`running|idle|unknown`), `createdAt`, `updatedAt` and `model`. `subagents.history` reads a
-bounded page (default 100, max 200) of that child's durable transcript. The phone never prompts,
+bounded page (default 100, max 200) through `sessionQuery.observeSession` (generic session
+routing rejects subagent identities), verifies the child's parent when the header exposes it, and
+skips inherited seed events so a fork does not replay the parent transcript. External tasks have
+no local child transcript and are read-only rows; one-shot or still-running children may return
+an empty page until durable events arrive. The phone never prompts,
 steers, stops or approves inside a subagent; those writes stay on the parent/desktop. A live
 `agent/status` change for a subagent is broadcast to every phone as `subagents.changed` with the
 parent `sessionId`; the SPA refreshes the catalog/transcript instead of streaming child steps.

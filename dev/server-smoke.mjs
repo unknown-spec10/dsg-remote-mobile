@@ -164,6 +164,10 @@ function fakeBridge() {
       calls.push(['history', id, opts])
       return [{ id: 'seq:2', kind: 'assistant', text: 'hi there', ts: Date.now() }]
     },
+    async subagentHistory(parentSessionId, subagentId, opts) {
+      calls.push(['subagentHistory', parentSessionId, subagentId, opts])
+      return [{ id: 'sub-u-1', kind: 'user', text: 'child task', ts: Date.now() }]
+    },
     async listSubagents(sessionId) {
       calls.push(['listSubagents', sessionId])
       return [

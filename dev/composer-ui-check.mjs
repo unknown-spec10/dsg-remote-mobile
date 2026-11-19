@@ -284,9 +284,19 @@ try {
     };
   })()`)
   check('Activity has a subagents section', subagentsUi.heading, 'Subagents')
-  check('the section lists child sessions', subagentsUi.rows, 2)
+  check('the section lists child sessions', subagentsUi.rows, 3)
   check('a running child is marked', subagentsUi.running, 1)
-  check('idle and running states are visible', subagentsUi.statuses.join(','), 'Running,Idle')
+  check('idle and running states are visible', subagentsUi.statuses.join(','), 'Running,Idle,External')
+  const externalRow = await evaluate(`(() => {
+    const row = document.querySelector('.subagent-row.is-external');
+    return {
+      present: !!row,
+      disabled: row?.getAttribute('aria-disabled') === 'true',
+      chevron: !!row?.querySelector('.subagent-chevron'),
+    };
+  })()`)
+  check('external subagents are visibly read-only', externalRow.present && externalRow.disabled, true)
+  check('external subagents have no open affordance', externalRow.chevron, false)
   await evaluate("document.querySelector('.subagent-row').click()")
   await waitForExpression("document.getElementById('sheet-title').textContent === 'Research the workspace API'", 5000)
   const subagentSheet = await evaluate(`(() => {

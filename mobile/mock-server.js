@@ -1093,6 +1093,19 @@ function mockSubagents(sessionId) {
       createdAt: now - 180000,
       updatedAt: now - 95000,
       model: { provider: 'deepseek', model: 'deepseek-chat' }
+    },
+    {
+      id: sessionId + '-sub-external',
+      parentId: sessionId,
+      depth: 1,
+      label: 'external',
+      mode: 'external',
+      title: 'External reviewer',
+      running: false,
+      status: 'unknown',
+      createdAt: now - 240000,
+      updatedAt: now - 200000,
+      model: null
     }
   ];
 }

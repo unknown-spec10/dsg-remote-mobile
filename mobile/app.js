@@ -7193,7 +7193,7 @@ import {
       S.subagents.detail.running = item.running;
       S.subagents.detail.status = item.status;
       if (S.sheet === 'subagent') buildSheet();
-      if (item.running) requestSubagentHistory(item, true);
+      requestSubagentHistory(item, true);
     }
   }
 
@@ -7294,9 +7294,16 @@ import {
     }
     var list = el('div', { class: 'subagents-list' });
     items.forEach(function (item) {
+      var external = item.mode === 'external';
       var rowNode = el('button', {
-        class: 'subagent-row' + (item.running ? ' is-running' : ''),
-        attrs: { type: 'button' }
+        class:
+          'subagent-row' +
+          (item.running ? ' is-running' : '') +
+          (external ? ' is-external' : ''),
+        attrs: {
+          type: 'button',
+          ...(external ? { 'aria-disabled': 'true' } : {})
+        }
       });
       if (item.depth > 1) {
         rowNode.style.paddingLeft = 10 + (item.depth - 1) * 16 + 'px';
@@ -7336,13 +7343,15 @@ import {
           class:
             'subagent-status' +
             (item.running ? ' is-running' : item.status === 'idle' ? ' is-idle' : ''),
-          text: subagentStatusLabel(item)
+          text: external ? 'External' : subagentStatusLabel(item)
         })
       );
-      rowNode.appendChild(icon('chevron-right', 'subagent-chevron'));
-      rowNode.addEventListener('click', function () {
-        openSubagent(item);
-      });
+      if (!external) rowNode.appendChild(icon('chevron-right', 'subagent-chevron'));
+      if (!external) {
+        rowNode.addEventListener('click', function () {
+          openSubagent(item);
+        });
+      }
       list.appendChild(rowNode);
     });
     panel.appendChild(list);
@@ -7367,12 +7376,15 @@ import {
       return;
     }
     if (!items.length) {
-      host.appendChild(
-        el('p', {
-          class: 'subagents-note',
-          text: S.subagents.detailLoading ? 'Loading transcript…' : 'No transcript yet.'
-        })
-      );
+      var detail = S.subagents.detail;
+      var emptyText = S.subagents.detailLoading
+        ? 'Loading transcript…'
+        : detail && detail.mode === 'external'
+          ? 'External tasks do not expose a transcript on this device.'
+          : detail && detail.running
+            ? 'No transcript yet — steps appear as the child completes work.'
+            : 'No readable transcript is available for this subagent.';
+      host.appendChild(el('p', { class: 'subagents-note', text: emptyText }));
       return;
     }
     items.forEach(function (item) {

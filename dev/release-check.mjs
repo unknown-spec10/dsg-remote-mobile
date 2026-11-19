@@ -260,7 +260,7 @@ for (const name of publishedText) {
 // Growth is allowed, but deliberately: raising a budget is a conscious edit.
 const kbytes = (bytes) => (bytes / 1024).toFixed(1)
 const budgets = [
-  ['mobile/app.js', 400 * 1024, 100 * 1024],
+  ['mobile/app.js', 420 * 1024, 100 * 1024],
 ]
 for (const [name, rawLimit, gzipLimit] of budgets) {
   const body = readFileSync(join(root, name))

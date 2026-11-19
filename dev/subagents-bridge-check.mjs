@@ -4,6 +4,7 @@ import { createBridge } from '../bridge.js'
 
 const log = { info() {}, warn() {}, error() {}, debug() {} }
 const now = Date.now()
+let observationsDisposed = 0
 const parent = { session: { id: 's1' }, status: 'idle' }
 const child = {
   session: { id: 's2', header: { origin: 'subagent', parentSessionId: 's1' } },
@@ -33,6 +34,22 @@ const summaries = [
 const services = {
   sessionController: { async list() { return { items: summaries } } },
   agents: { get: (id) => agents.get(id), list: () => [...agents.values()] },
+  sessionQuery: {
+    async observeSession(id) {
+      if (id !== 's2') throw new Error('missing');
+      return {
+        header: { origin: 'subagent', parentSession: 's1' },
+        inheritedEventCount: 1,
+        events: [
+          { type: 'user/message', seq: 1, time: 1, data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'parent seed' }] } },
+          { type: 'user/message', seq: 2, time: 2, data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'child task' }] } },
+        ],
+        dispose() {
+          observationsDisposed += 1;
+        },
+      };
+    },
+  },
   subagents: {
     async listDescendants(sessionId) {
       assert.equal(sessionId, 's1')
@@ -56,6 +73,12 @@ try {
   assert.equal(item.status, 'running')
   assert.ok(item.createdAt > 0)
   assert.deepEqual(await bridge.listSubagents('missing'), [])
+
+  const transcript = await bridge.subagentHistory('s1', 's2', { limit: 50 })
+  assert.equal(transcript.length, 1)
+  assert.equal(transcript[0].text, 'child task')
+  assert.deepEqual(await bridge.subagentHistory('other', 's2', { limit: 50 }), [])
+  assert.equal(observationsDisposed, 2, 'each observation must be disposed')
 } finally {
   bridge.dispose?.()
 }

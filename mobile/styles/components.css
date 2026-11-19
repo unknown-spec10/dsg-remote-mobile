@@ -2899,6 +2899,11 @@
   background: var(--surface);
 }
 
+.subagent-row.is-external {
+  cursor: default;
+  opacity: 0.72;
+}
+
 .subagent-orb {
   width: 8px;
   height: 8px;

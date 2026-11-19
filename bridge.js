@@ -2423,6 +2423,49 @@ export function createBridge(ctx, options = {}) {
     },
 
     /**
+     * Read a subagent transcript. Generic session routing treats subagent
+     * identities as owned by subagent routing, so read the child session
+     * directly through sessionQuery and skip its inherited seed events.
+     */
+    async subagentHistory(parentSessionId, subagentId, historyOptions = {}) {
+      if (!isSessionId(parentSessionId) || !isSessionId(subagentId)) return [];
+      const limit = clampLimit(historyOptions && historyOptions.limit);
+      const query = service('sessionQuery');
+      if (!query || typeof query.observeSession !== 'function') return [];
+      let source = null;
+      try {
+        source = await withSignal(
+          (signal) => query.observeSession(subagentId, { signal }),
+          HISTORY_TIMEOUT_MS,
+        );
+        if (!source || !Array.isArray(source.events)) return [];
+        const header = isPlainObject(source.header) ? source.header : {};
+        const owner =
+          (typeof header.parentSession === 'string' && header.parentSession) ||
+          (typeof header.parentSessionId === 'string' && header.parentSessionId) ||
+          (typeof source.parentSessionId === 'string' && source.parentSessionId);
+        if (owner && owner !== parentSessionId) return [];
+        const inherited = Number.isSafeInteger(source.inheritedEventCount)
+          ? Math.max(0, source.inheritedEventCount)
+          : 0;
+        const events = source.events.slice(inherited).slice(-limit);
+        return mapHistory(events);
+      } catch (error) {
+        log.warn(`subagent history failed for ${subagentId}: ${errorMessage(error)}`);
+        return [];
+      } finally {
+        // observeSession returns a disposable observation; release it so
+        // polling a running child does not accumulate handles.
+        try {
+          if (source && typeof source[Symbol.dispose] === 'function') source[Symbol.dispose]();
+          else if (source && typeof source.dispose === 'function') source.dispose();
+        } catch {
+          /* best effort */
+        }
+      }
+    },
+
+    /**
      * Save one file uploaded by the phone into the session's workspace, so the
      * agent can read it with its normal file tools (images via read_image).
      *
