@@ -189,6 +189,11 @@ async function main() {
     expect(Array.isArray(subagents.items), 'subagents.items must be an array')
     log('subagents catalog OK (' + subagents.items.length + ')')
 
+    // Reconnect reconciliation must answer with an authoritative snapshot.
+    client.send({ type: 'pending.list' })
+    const pending = await nextOfType(client, 'pending', 5000)
+    expect(Array.isArray(pending.approvals) && Array.isArray(pending.questions), 'pending snapshot shape')
+
     client.send({ type: 'sessions.search', query: 'Phone test' })
     const searchFrame = await nextOfTypes(client, ['sessions.found', 'error'], 30000)
     if (searchFrame.type === 'error') {

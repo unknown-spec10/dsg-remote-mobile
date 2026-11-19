@@ -1978,6 +1978,9 @@ export class RemoteMobileServer {
         questions: question.questions,
       })
     }
+    // Authoritative snapshot for reconciliation: anything the phone still has
+    // locally but is absent here was resolved while its socket was down.
+    peer.sendObject({ type: 'pending', ...this.pendingSnapshot() })
   }
 
   async callBridge(method, ...args) {
@@ -2217,6 +2220,21 @@ export class RemoteMobileServer {
   }
 
   /** Pending approvals for the desktop overlay (both devices show the same list). */
+  /** IDs only: the full cards were already replayed above. */
+  pendingSnapshot() {
+    return {
+      approvals: [...this.pendingApprovals.values()].map((approval) => ({
+        requestId: approval.requestId,
+        sessionId: approval.sessionId ?? null,
+      })),
+      questions: [...this.pendingQuestions.values()].map((question) => ({
+        requestId: question.requestId,
+        callId: question.callId ?? null,
+        sessionId: question.sessionId ?? null,
+      })),
+    }
+  }
+
   pendingApprovalsSnapshot() {
     return [...this.pendingApprovals.values()].sort((left, right) => left.createdAt - right.createdAt)
   }

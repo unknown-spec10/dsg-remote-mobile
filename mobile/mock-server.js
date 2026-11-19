@@ -2266,6 +2266,24 @@ function handleClientFrame(conn, frame) {
       return;
     }
 
+    case 'pending.list': {
+      conn.sendText(
+        JSON.stringify({
+          type: 'pending',
+          approvals: [...pendingApprovals.values()].map((entry) => ({
+            requestId: entry.requestId,
+            sessionId: entry.sessionId || null
+          })),
+          questions: [...pendingQuestions.values()].map((entry) => ({
+            requestId: entry.requestId,
+            callId: entry.callId || null,
+            sessionId: entry.sessionId || null
+          }))
+        })
+      );
+      return;
+    }
+
     case 'approval.answer': {
       const approval = pendingApprovals.get(frame.requestId);
       if (!approval || approval.done) {

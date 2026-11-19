@@ -19,6 +19,13 @@ are allowed. Everything is served by the plugin server, not the DSH web server.
 
 ## State and transport
 
+Reconnect is authoritative, not optimistic: the welcome replays pending cards and then sends a
+`pending` id snapshot; the SPA drops locally unresolved cards that are absent (resolved while the
+socket was down). Socket open re-lists sessions/history/queue/subagents, and while visible a cheap
+30 s reconciliation re-lists sessions, pending ids, queue and context. Returning from a frozen page
+re-syncs status even when the socket survived, `pageshow`/online force a reconnect, and an idle
+session settles any tool that missed its `tool.end` instead of leaving a spinner forever.
+
 - `S` is one global state object (connection, sessions/workspaces, active session, transcript,
   queue, approvals/questions, sheets, push, app lock).
 - `sendFrame()` sends JSON over the WS; `onFrame()` dispatches by `type`. Unknown types are

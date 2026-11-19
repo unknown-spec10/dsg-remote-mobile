@@ -262,6 +262,7 @@ carries `type`; data frames additionally carry `sessionId`.
 { "type": "commands.list",    "sessionId": "..." }              // every Host command (export/permission hidden)
 { "type": "commands.execute", "sessionId": "...", "line": "goal ship it" }  // "/" optional; args kept
 { "type": "client.visibility", "visible": true }                 // page foreground state (Web Push gating)
+{ "type": "pending.list" }                                         // authoritative unresolved ids
 { "type": "ping", "t": 0 }
 ```
 
@@ -364,6 +365,12 @@ against that same live registry (never a static list), runs the full trimmed lin
 `command/done` events, so the phone should reload history afterwards to show the command node.
 A cold session answers `code: "not-live"`, an unknown or hidden command `code: "forbidden"`.
 
+Reconnect reconciliation: every welcome replays every pending approval/question, then sends a
+`pending` snapshot containing their ids. The phone removes unresolved local cards that are absent
+from that snapshot (resolved while offline) and keeps the rest. The SPA also re-lists sessions and
+queue/subagents after a socket open and every 30 s while visible, so a missed status frame heals
+without a page reload.
+
 Subagents: `subagents.list` returns the child tree under a parent session using the Host's
 cold-safe `subagents.listDescendants` catalog, falling back to persisted summaries whose
 `origin` is `"subagent"`. Rows are read-only and carry `id`, `parentId`, `depth`, `label`,
@@ -413,6 +420,9 @@ parent `sessionId`; the SPA refreshes the catalog/transcript instead of streamin
 { "type": "sessions.found", "query": "...", "hasMore": false,
   "results": [{ "id", "title", "snippet", "updatedAt", "running", "pinned", "archived",
                 "agentAvailable", "workspaceId" }] }
+
+{ "type": "pending", "approvals": [{ "requestId", "sessionId" }],
+  "questions": [{ "requestId", "callId", "sessionId" }] }   // after welcome replay
 
 { "type": "subagents", "sessionId": "...", "items": [
     { "id", "parentId", "depth": 1, "label": "research",

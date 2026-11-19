@@ -707,9 +707,88 @@ import {
         sessionId: S.activeSessionId,
         limit: 10
       });
+      sendFrame({ type: 'queue.list', sessionId: S.activeSessionId });
+      requestSubagents();
     }
     if (S.models) sendFrame({ type: 'model.list' });
     if (S.presets) sendFrame({ type: 'preset.list' });
+  }
+
+  function reconcilePending(frame) {
+    var approvalIds = new Set(
+      Array.isArray(frame.approvals)
+        ? frame.approvals.map((item) => item && item.requestId).filter(Boolean)
+        : []
+    );
+    var questionIds = new Set();
+    if (Array.isArray(frame.questions)) {
+      frame.questions.forEach(function (item) {
+        if (item && item.requestId) questionIds.add('r:' + item.requestId);
+        if (item && item.callId) questionIds.add('c:' + item.callId);
+      });
+    }
+    var changed = false;
+    Array.from(S.approvals.keys()).forEach(function (requestId) {
+      if (approvalIds.has(requestId)) return;
+      var item = S.approvals.get(requestId);
+      if (!item) return;
+      S.approvals.delete(requestId);
+      item.resolved = true;
+      item.answering = false;
+      item.outcome = 'unavailable';
+      if (item.node) refreshApprovalNode(item);
+      updateActivityApproval(item);
+      changed = true;
+    });
+    S.questions.forEach(function (item) {
+      if (!item || item.readOnly) return;
+      if (item.status !== 'pending' && item.status !== 'waiting') return;
+      var present =
+        (item.requestId && questionIds.has('r:' + item.requestId)) ||
+        (item.callId && questionIds.has('c:' + item.callId));
+      if (present) return;
+      item.status = 'unavailable';
+      item.outcome = 'unavailable';
+      item.readOnly = true;
+      item.error = null;
+      unregisterQuestion(item);
+      if (item.node) refreshQuestionNode(item);
+      syncQuestionActivity(item);
+      if (item.callId) S.activeTools.delete(item.callId);
+      changed = true;
+    });
+    if (!changed) return;
+    renderSessionNotice();
+    updateTyping();
+    if (S.sheet === 'sessions' || S.sheet === 'recap') buildSheet();
+  }
+
+  var reconcileTimer = null;
+
+  /** Cheap status reconciliation: heals a missed frame without a reload. */
+  function resyncStatus() {
+    if (S.phase !== 'app' || S.conn !== 'online') return;
+    sendFrame({ type: 'sessions.list' });
+    sendFrame({ type: 'pending.list' });
+    if (!S.activeSessionId) return;
+    sendFrame({ type: 'queue.list', sessionId: S.activeSessionId });
+    sendFrame({ type: 'context.get', sessionId: S.activeSessionId });
+    if (S.view === 'activity') requestSubagents();
+  }
+
+  function startReconcile() {
+    stopReconcile();
+    reconcileTimer = setInterval(function () {
+      if (document.hidden) return;
+      resyncStatus();
+    }, 30000);
+  }
+
+  function stopReconcile() {
+    if (reconcileTimer) {
+      clearInterval(reconcileTimer);
+      reconcileTimer = null;
+    }
   }
 
   function onSocketClose(event) {
@@ -872,6 +951,9 @@ import {
     if (missingSocket || stalePong) {
       S.resumeToastPending = gap > RESUME_TOAST_GAP_MS;
       reconnectNow();
+    } else if (gap > RESUME_TOAST_GAP_MS) {
+      /* The socket survived, but a frozen page may have missed frames. */
+      resyncStatus();
     }
     sendVisibility(true);
   }
@@ -1226,6 +1308,7 @@ import {
     updateSendState();
     setConn('connecting');
     startWatchdog();
+    startReconcile();
     connect();
     setTimeout(readShortcutParam, 900);
   }
@@ -3678,6 +3761,7 @@ import {
       S.stopPending = false;
       S.runningSince = 0;
     }
+    if (!running && was) settleStaleRunningUI();
     if (!initial && running !== was) {
       pushActivity({
         kind: 'status',
@@ -4376,6 +4460,13 @@ import {
         })
       );
       pad.appendChild(preNode(item.output, 'tool-output'));
+    } else if (item.endedUnknown) {
+      pad.appendChild(
+        el('p', {
+          class: 'tool-empty',
+          text: 'The run ended before this tool reported a result.'
+        })
+      );
     } else if (item.ok === null || item.ok === undefined) {
       pad.appendChild(
         el('p', {
@@ -4402,6 +4493,12 @@ import {
 
   function fillToolSide(side, item) {
     side.replaceChildren();
+    if (item.endedUnknown) {
+      side.appendChild(
+        el('span', { class: 'tool-status', text: 'Ended' })
+      );
+      return;
+    }
     if (item.ok === null || item.ok === undefined) {
       var started = item.startedAt || item.ts || Date.now();
       side.appendChild(
@@ -4450,6 +4547,27 @@ import {
     if (!item || !item._elapsedTimer) return;
     clearInterval(item._elapsedTimer);
     item._elapsedTimer = null;
+  }
+
+  /** A missed tool.end must not leave a spinner or activity row forever. */
+  function settleStaleRunningUI() {
+    S.activeTools.clear();
+    var touched = false;
+    S.messages.forEach(function (item) {
+      if (!item || item.kind !== 'tool') return;
+      if (item.ok !== null && item.ok !== undefined) return;
+      stopToolElapsed(item);
+      item.endedUnknown = true;
+      if (item.node) refreshToolNode(item);
+      touched = true;
+    });
+    S.activity.forEach(function (entry) {
+      if (entry && entry.kind === 'tool' && entry.status === 'running') {
+        entry.status = 'ended';
+        touched = true;
+      }
+    });
+    if (touched) renderActivity();
   }
 
   function refreshToolNode(item) {
@@ -7492,6 +7610,7 @@ import {
 
   function activityStatus(entry) {
     if (entry.kind === 'tool') {
+      if (entry.status === 'ended') return { text: 'Ended', cls: '' };
       if (entry.status === 'running') return { text: 'Running', cls: '' };
       if (entry.ok === true) return { text: 'Done', cls: 'is-ok' };
       if (entry.ok === false) return { text: 'Failed', cls: 'is-error' };
@@ -10204,7 +10323,12 @@ import {
       if (S.sheet === 'menu' || S.sheet === 'onboarding') buildSheet();
     });
     window.addEventListener('online', function () {
-      if (S.phase === 'app' && S.conn !== 'online') forceReconnect();
+      if (S.phase !== 'app') return;
+      if (S.conn !== 'online' || !ws || ws.readyState !== 1) reconnectNow();
+    });
+    window.addEventListener('pageshow', function (event) {
+      if (!event.persisted || S.phase !== 'app') return;
+      reconnectNow();
     });
     window.addEventListener('offline', function () {
       if (S.phase === 'app') setConn('offline');

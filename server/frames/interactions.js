@@ -1,5 +1,5 @@
 // interactions frame handlers. Mixed into RemoteMobileServer.prototype.
-export const interactionsFrameMethods = {
+const interactionMethods = {
   async onApprovalAnswerFrame(peer, frame, type) {
     if (typeof frame.requestId !== 'string') throw new Error('requestId required')
     // Per-device permission: a device the owner restricted may not answer.
@@ -62,8 +62,16 @@ export const interactionsFrameMethods = {
   },
 }
 
+export const interactionsFrameMethods = {
+  ...interactionMethods,
+  async onPendingListFrame(peer, frame, type) {
+    peer.sendObject({ type: 'pending', ...this.pendingSnapshot() })
+  },
+}
+
 export const interactionsFrameMap = {
   'approval.answer': 'onApprovalAnswerFrame',
   'question.answer': 'onQuestionAnswerFrame',
   'question.cancel': 'onQuestionCancelFrame',
+  'pending.list': 'onPendingListFrame',
 }
