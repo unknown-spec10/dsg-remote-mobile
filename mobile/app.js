@@ -353,6 +353,8 @@ import {
     userChoseSession: false,
     creatingSession: false,
     createTimer: null,
+    createRequest: null,
+    createRequestId: null,
     cwdDraft: '',
     cwdRecents: [],
     sessionQuery: '',
@@ -1851,6 +1853,7 @@ import {
     clearTimeout(S.createTimer);
     S.pendingOpen = null;
     S.creatingSession = false;
+    S.createRequestId = null;
     S.userChoseSession = true;
     S.activeSessionId = session.id;
 
@@ -3658,6 +3661,15 @@ import {
   function onServerError(frame) {
     markAway('errors');
     var described = describeServerError(frame);
+    if (S.creatingSession && frame.requestId && frame.requestId === S.createRequestId) {
+      clearTimeout(S.createTimer);
+      S.createTimer = null;
+      S.creatingSession = false;
+      S.createRequestId = null;
+      renderHeader();
+      if (S.sheet === 'new-session') showCreateErrorSheet(described.message);
+      else toast('Could not create the session: ' + described.message);
+    }
     var message = described.message;
     debugError('server-error', frame);
     if (frame.requestId) {
@@ -8716,6 +8728,10 @@ import {
   }
 
   function buildNewSessionSheet() {
+    if (S.creatingSession) {
+      showCreatingSessionSheet();
+      return;
+    }
     setSheetHead('New session', 'Choose how the agent should work');
     var body = refs.sheetBody;
 
@@ -10171,9 +10187,109 @@ import {
     toast('Preset set to ' + (presetLabel(presetId) || presetId) + '.');
   }
 
+  function showCreatingSessionSheet() {
+    var request = S.createRequest || {};
+    setSheetHead(
+      'Creating session',
+      request.presetId
+        ? presetLabel(request.presetId) || request.presetId
+        : 'Default preset'
+    );
+    var body = refs.sheetBody;
+    body.appendChild(
+      el(
+        'div',
+        { class: 'sheet-loading' },
+        el('span', { class: 'spin' }),
+        el('span', { text: 'Waiting for the Harness to confirm the session…' })
+      )
+    );
+    body.appendChild(
+      el('p', {
+        class: 'sheet-note',
+        text:
+          (request.cwd ? 'Working directory: ' + request.cwd + '. ' : '') +
+          'You can go back; creation continues and the session opens when it is ready.'
+      })
+    );
+    var back = el('button', {
+      class: 'btn btn-ghost btn-block',
+      attrs: { type: 'button' },
+      text: 'Back to chat'
+    });
+    back.addEventListener('click', closeSheet);
+    body.appendChild(back);
+    setSheetFoot(null);
+  }
+
+  function showCreateSlowSheet() {
+    var request = S.createRequest || {};
+    setSheetHead('Session creation is slow', 'No confirmation from the Harness yet');
+    var body = refs.sheetBody;
+    body.appendChild(
+      el('p', {
+        class: 'sheet-note',
+        text:
+          'The Host has not confirmed the new session. It may still be starting, ' +
+          'or the request may not have arrived.'
+      })
+    );
+    var check = row({
+      icon: 'refresh',
+      title: 'Check sessions',
+      sub: 'Look for the new session now',
+      onClick: function () {
+        closeSheet();
+        openSheet('sessions');
+        sendFrame({ type: 'sessions.list' });
+      }
+    });
+    body.appendChild(check);
+    var retry = row({
+      icon: 'plus',
+      title: 'Create another',
+      sub: 'Only if you do not see it in the sessions list',
+      onClick: function () {
+        createSession(request.presetId, request.cwd);
+      }
+    });
+    body.appendChild(retry);
+    setSheetFoot(null);
+  }
+
+  function showCreateErrorSheet(message) {
+    var request = S.createRequest || {};
+    setSheetHead('Could not create session', 'The Harness rejected the request');
+    var body = refs.sheetBody;
+    body.appendChild(el('p', { class: 'sheet-note', text: message }));
+    body.appendChild(
+      row({
+        icon: 'refresh',
+        title: 'Try again',
+        sub: 'Retry with the same preset and directory',
+        onClick: function () {
+          createSession(request.presetId, request.cwd);
+        }
+      })
+    );
+    var back = el('button', {
+      class: 'btn btn-ghost btn-block',
+      attrs: { type: 'button' },
+      text: 'Back'
+    });
+    back.addEventListener('click', closeSheet);
+    body.appendChild(back);
+    setSheetFoot(null);
+  }
+
   function createSession(presetId, cwd) {
-    closeSheet();
-    var frame = { type: 'sessions.create' };
+    if (S.creatingSession) return;
+    var requestId =
+      'create-' +
+      Date.now().toString(36) +
+      '-' +
+      Math.random().toString(36).slice(2, 8);
+    var frame = { type: 'sessions.create', requestId: requestId };
     if (presetId) frame.preset = presetId;
     var dir = typeof cwd === 'string' ? cwd.trim() : '';
     if (dir) frame.cwd = dir;
@@ -10183,24 +10299,28 @@ import {
     }
     if (dir) rememberCwd(dir);
     S.creatingSession = true;
+    S.createRequestId = requestId;
+    S.createRequest = { presetId: presetId || null, cwd: dir };
     refs.sessionTitle.textContent = 'Creating session…';
     renderHeaderState();
+    showCreatingSessionSheet();
     clearTimeout(S.createTimer);
     S.createTimer = setTimeout(function () {
-      if (S.creatingSession) {
-        S.creatingSession = false;
-        renderHeader();
-        if (S.conn !== 'online') {
-          /* The creation frame never had a live socket to travel over (a
-             backgrounded phone can come back half-connected). Reconnect now
-             instead of leaving the user staring at a stale banner. */
-          reconnectNow();
-          toast('Session creation timed out — reconnecting…');
-        } else {
-          toast('Session creation timed out.');
-        }
+      if (!S.creatingSession) return;
+      S.creatingSession = false;
+      renderHeader();
+      if (S.conn !== 'online') {
+        /* The creation frame never had a live socket to travel over (a
+           backgrounded phone can come back half-connected). Reconnect now
+           instead of leaving the user staring at a stale banner. */
+        reconnectNow();
+        toast('Session creation timed out — reconnecting…');
+      } else {
+        sendFrame({ type: 'sessions.list' });
+        if (S.sheet === 'new-session') showCreateSlowSheet();
+        else toast('Session creation is still pending — check the sessions list.');
       }
-    }, 12000);
+    }, 25000);
   }
 
   /* ---------- UI bindings ------------------------------------------------- */
@@ -10232,6 +10352,10 @@ import {
       openSheet('sessions');
     });
     refs.btnNew.addEventListener('click', function () {
+      if (S.creatingSession) {
+        toast('Creating a session — one moment.');
+        return;
+      }
       openSheet('new-session');
     });
     if (refs.menuRing) {

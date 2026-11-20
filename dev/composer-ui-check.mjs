@@ -872,6 +872,23 @@ try {
     input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`)
 
+  // --- New session: progress state and the opened session -------------------
+  await evaluate("document.getElementById('btn-new').click()")
+  await waitForExpression("!document.getElementById('sheet').hidden && document.querySelectorAll('#sheet-body .row').length > 0", 10000)
+  check('new session offers presets', true, true)
+  await evaluate("document.querySelector('#sheet-body .row').click()")
+  await waitForExpression("document.getElementById('sheet').hidden && document.getElementById('session-title').textContent === 'New session'", 15000)
+  const created = await evaluate(`({
+    title: document.getElementById('session-title').textContent,
+    creating: /Creating session/.test(document.getElementById('session-title').textContent),
+    sheetHidden: document.getElementById('sheet').hidden,
+    composer: !!document.getElementById('composer-input'),
+  })`)
+  check('creating a session opens it', created.title, 'New session')
+  check('the creating state clears', created.creating, false)
+  check('the sheet closes after the session opens', created.sheetHidden, true)
+  check('the composer is ready in the new session', created.composer, true)
+
   if (failures.length) {
     console.log(`FAIL composer UI (${failures.length} of ${checks}):\n- ${failures.join('\n- ')}`)
   } else {

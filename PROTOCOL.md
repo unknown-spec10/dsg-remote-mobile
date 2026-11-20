@@ -229,7 +229,8 @@ carries `type`; data frames additionally carry `sessionId`.
 ```jsonc
 { "type": "sessions.list" }
 { "type": "sessions.open",    "sessionId": "..." }
-{ "type": "sessions.create",  "preset": "standard", "cwd": "/path/to/dir" }  // both optional
+{ "type": "sessions.create",  "preset": "standard", "cwd": "/path/to/dir",
+  "requestId": "..." }                                      // all optional; requestId optional
 { "type": "sessions.search",  "query": "literal message text" }   // cold-safe, max 20 sessions
 { "type": "session.rename",   "sessionId": "...", "title": "New title" }
 { "type": "session.fork",     "sessionId": "...", "atSeq": 123 }   // atSeq optional
@@ -353,6 +354,11 @@ diff timeout forced a whole-file hunk), or `kind: "binary"` / `"oversized"` refu
 relativised to the session directory or reduced to a short tail — the phone never receives
 `cwd`, drive letters or home paths. Diff data is live-process only: unknown coordinates answer
 `code: "unavailable"`.
+
+Creating a session also opens it: the server answers `sessions` with `activeSessionId` and a
+`session.opened` payload (created row plus empty history/queue if the follow-up open fails). A
+failure echoes the optional `requestId` so the phone can leave its progress sheet immediately
+instead of waiting for the local timeout.
 
 Commands: `commands.list` requires a live Agent, so a cold session answers
 `available: false` (the phone never activates a session just to list commands). For a live

@@ -1118,6 +1118,14 @@ async function main() {
     assert.ok(Array.isArray(opened.queue) && opened.queue.length === 1, 'session.opened must carry the queue')
     assert.ok(opened.context && opened.context.contextWindow === 64000, 'session.opened must carry the context meter')
 
+    // Creating also opens: the phone must not wait for a frame that never comes.
+    authedWs.send({ type: 'sessions.create', preset: 'standard' })
+    const createdList = await nextOfType(authedWs, 'sessions')
+    assert.equal(createdList.activeSessionId, 's2', 'create must activate the new session')
+    const createdOpen = await nextOfType(authedWs, 'session.opened')
+    assert.equal(createdOpen.session.id, 's2', 'create must send session.opened for the new session')
+    assert.ok(bridge.calls.some((call) => call[0] === 'openSession' && call[1] === 's2'))
+
     authedWs.send({ type: 'prompt', sessionId: 's1', text: 'do the thing', requestId: 'r1' })
     await new Promise((resolve) => setTimeout(resolve, 100))
     assert.ok(bridge.calls.some((call) => call[0] === 'prompt' && call[1] === 's1'))

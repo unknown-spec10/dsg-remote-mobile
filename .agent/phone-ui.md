@@ -61,6 +61,15 @@ rename, queue item/edit, diff, commands, command-input, plus dialogs (question/a
 - New-session sheet offers preset rows, project chips (fills the working directory) and a free-text
   cwd with recent-cwd chips.
 
+## New session flow
+
+Tapping a preset keeps the sheet open in a **Creating session** state (spinner, chosen preset and
+cwd) instead of dropping back to chat. The server answers `sessions` plus `session.opened`; the
+opened frame closes the sheet and switches the transcript. A matching `requestId` on an error
+turns the sheet into a retry state immediately; after 25 s without confirmation it offers
+**Check sessions** and **Create another**. Leaving with **Back to chat** is safe — creation keeps
+running and the session opens when confirmed.
+
 ## Commands sheet (v20)
 
 - Rows show `/name`, description (2-line clamp) and the argument hint on its own line.

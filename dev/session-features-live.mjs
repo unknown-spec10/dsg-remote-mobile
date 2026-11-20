@@ -162,6 +162,8 @@ async function main() {
     client.send({ type: 'sessions.create', cwd })
     const created = await nextOfType(client, 'sessions')
     createdId = created.activeSessionId
+    const createdOpen = await nextOfType(client, 'session.opened', 20000)
+    expect(createdOpen.session?.id === createdId, 'create must open the new session')
     expect(typeof createdId === 'string' && createdId.startsWith('session-'), 'sessions.create did not activate a session')
     const row = created.sessions.find((item) => item.id === createdId)
     expect(row, 'created session missing from the sessions frame')

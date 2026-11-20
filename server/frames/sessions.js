@@ -34,6 +34,26 @@ export const sessionsFrameMethods = {
       workspaces: await this.fetchWorkspaces(),
       activeSessionId: created?.id ?? null,
     })
+    // Creating a session is also opening it: send the same authoritative
+    // session.opened payload the explicit open route uses, so the phone never
+    // sits on a "Creating session…" timer waiting for a frame that never comes.
+    if (typeof created?.id === 'string' && created.id.length > 0) {
+      let opened = null
+      try {
+        opened = await this.callBridge('openSession', created.id)
+      } catch {
+        // The session exists even if the follow-up open failed; opening the
+        // created row is better than leaving the phone on a create timeout.
+        opened = null
+      }
+      peer.sendObject({
+        type: 'session.opened',
+        session: opened?.session ?? created,
+        history: Array.isArray(opened?.history) ? opened.history : [],
+        queue: Array.isArray(opened?.queue) ? opened.queue : [],
+        context: opened?.context ?? null,
+      })
+    }
     return
   },
   async onSessionsSearchFrame(peer, frame, type) {
