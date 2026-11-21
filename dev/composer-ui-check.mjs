@@ -269,7 +269,7 @@ try {
   check('closing the sheet restores focus to the opener', sheetClosed.focusRestored, true)
 
   // --- Subagents live in Activity with a read-only transcript ----------------
-  await evaluate("document.getElementById('tab-activity').click()")
+  await evaluate("document.getElementById('btn-activity').click()")
   await waitForExpression("!document.getElementById('subagents-panel').hidden && !!document.querySelector('.subagent-row')", 10000)
   const subagentsUi = await evaluate(`(() => {
     const panel = document.getElementById('subagents-panel');
@@ -316,7 +316,7 @@ try {
   check('the transcript carries child content', subagentSheet.transcript, true)
   await evaluate("document.getElementById('sheet').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))")
   await waitForExpression("document.getElementById('sheet').hidden", 5000)
-  await evaluate("document.getElementById('tab-chat').click()")
+  await evaluate("document.getElementById('btn-activity').click()")
 
   // --- Needs-you inbox, attention badges and session filters ----------------
   await evaluate(`(() => {
@@ -453,7 +453,7 @@ try {
   check('jump returns to the bottom', repinned.atBottom, true)
   check('jump control hides when pinned', repinned.jumpHidden, true)
 
-  // --- Thinking timeline: live clock/shimmer, then a folded duration --------
+  // --- Turn disclosure: one quiet line per turn, expand for reasoning/tools --
   await waitForExpression("document.getElementById('composer-note').textContent === 'Ready'", 30000)
   await evaluate(`(() => {
     const input = document.getElementById('composer-input');
@@ -461,104 +461,106 @@ try {
     input.dispatchEvent(new Event('input', { bubbles: true }));
     document.getElementById('btn-send').click();
   })()`)
-  await waitForExpression("!!document.querySelector('.reasoning.is-active')", 20000)
+  await waitForExpression("!!document.querySelector('.msg-assistant.is-streaming .turn-activity:not([hidden])')", 20000)
   const thinking = await evaluate(`(() => {
-    const details = document.querySelector('.reasoning.is-active');
+    const msg = document.querySelector('.msg-assistant.is-streaming');
+    const activity = msg.querySelector('.turn-activity');
     return {
-      open: details.open,
-      title: details.querySelector('.reasoning-title')?.textContent,
-      shimmer: details.querySelector('.reasoning-title')?.classList.contains('is-shimmer'),
-      dot: !!details.querySelector('.reasoning-dot'),
-      body: details.querySelector('.reasoning-body')?.textContent.trim().slice(0, 24),
+      label: activity.querySelector('.turn-label')?.textContent,
+      busy: activity.classList.contains('is-busy'),
+      expanded: activity.getAttribute('aria-expanded'),
+      detailHidden: msg.querySelector('.turn-detail')?.hidden,
+      reasoning: (msg.querySelector('.turn-detail .reasoning-body')?.textContent || '').trim().slice(0, 24),
     };
   })()`)
-  check('thinking timeline is active', /^Thinking · \d+s$/.test(thinking.title), true)
-  check('thinking timeline shimmers', thinking.shimmer, true)
-  check('thinking timeline has a step dot', thinking.dot, true)
-  check('thinking timeline is open while active', thinking.open, true)
-  check('thinking timeline renders reasoning text', thinking.body.length > 0, true)
-  await shot('thinking-active.png')
+  check('a live turn shows one activity line', /^Thinking · \d+s$/.test(thinking.label || ''), true)
+  check('the live turn is marked busy', thinking.busy, true)
+  check('the turn detail starts folded', thinking.expanded, 'false')
+  check('the folded detail stays hidden', thinking.detailHidden, true)
+  check('reasoning text waits inside the detail', thinking.reasoning.length > 0, true)
+  await shot('turn-thinking.png')
 
   await waitForExpression(
-    "[...document.querySelectorAll('.reasoning-title')].some((node) => /^Thought for \\d+ seconds?$/.test(node.textContent))",
+    "(() => { const cards = [...document.querySelectorAll('.msg-assistant .tool')]; const card = cards[cards.length - 1]; return (card?.closest('.msg-assistant').querySelector('.turn-label')?.textContent || '').startsWith('Working · '); })()",
     20000
   )
-  const thought = await evaluate(`(() => {
-    const title = [...document.querySelectorAll('.reasoning-title')].find((node) => /^Thought for \\d+ seconds?$/.test(node.textContent));
-    const details = title ? title.closest('details') : null;
+  const working = await evaluate(`(() => {
+    const cards = [...document.querySelectorAll('.msg-assistant .tool')];
+    const msg = cards[cards.length - 1].closest('.msg-assistant');
     return {
-      open: details ? details.open : null,
-      title: title ? title.textContent : null,
-      shimmer: title ? title.classList.contains('is-shimmer') : null,
+      label: msg.querySelector('.turn-label')?.textContent,
+      sub: msg.querySelector('.turn-sub')?.textContent,
+      subHidden: msg.querySelector('.turn-sub')?.hidden,
+      elapsed: msg.querySelector('[data-tool-elapsed]')?.textContent,
+      cardsVisible: [...msg.querySelectorAll('.tool')].some((card) => card.getClientRects().length > 0),
     };
   })()`)
-  check('thinking timeline reports its duration', /^Thought for \d+ seconds?$/.test(thought.title), true)
-  check('thinking timeline stops shimmering', thought.shimmer, false)
-  check('thinking timeline collapses once the answer starts', thought.open, false)
+  check('a running tool owns the activity line', working.label, 'Working · pwsh')
+  check('the running command sits on the quiet sub line', /git status/.test(working.sub || ''), true)
+  check('the sub line is visible while a tool runs', working.subHidden, false)
+  check('running tool shows an elapsed timer', /^\d+s$/.test(working.elapsed || ''), true)
+  check('tool cards stay folded while the answer streams', working.cardsVisible, false)
 
-  // --- A running tool shows a live, shimmering elapsed timer ----------------
-  await waitForExpression("!!document.querySelector('.tool-status.is-running')", 20000)
-  const toolLive = await evaluate(`(() => {
-    const status = document.querySelector('.tool-status.is-running');
-    const card = status.closest('.tool');
+  const reveal = await evaluate(`(() => {
+    const cards = [...document.querySelectorAll('.msg-assistant .tool')];
+    const msg = cards[cards.length - 1].closest('.msg-assistant');
+    const activity = msg.querySelector('.turn-activity');
+    activity.click();
+    const card = [...msg.querySelectorAll('.tool')].pop();
     return {
-      shimmer: status.classList.contains('is-shimmer'),
-      elapsed: card.querySelector('[data-tool-elapsed]')?.textContent,
-    };
-  })()`)
-  check('running tool shimmers', toolLive.shimmer, true)
-  check('running tool shows an elapsed timer', /^\d+s$/.test(toolLive.elapsed), true)
-  const toolTree = await evaluate(`(() => {
-    const status = document.querySelector('.tool-status.is-running');
-    const card = status ? status.closest('.tool') : null;
-    return {
+      expanded: activity.getAttribute('aria-expanded'),
+      detailVisible: !msg.querySelector('.turn-detail').hidden,
       nested: !!card && !!card.closest('.turn-steps'),
-      inThinking: !!card && !!card.closest('.reasoning'),
+      inDetail: !!card && !!card.closest('.turn-detail'),
+      cardVisible: !!card && card.getClientRects().length > 0,
       topLevel: document.querySelectorAll('#messages > .tool').length,
     };
   })()`)
-  check('running command is nested in the thinking block', toolTree.nested, true)
-  check('running command lives inside the reasoning container', toolTree.inThinking, true)
-  check('running command is not a top-level card', toolTree.topLevel, 0)
-  const nestedReveal = await evaluate(`(() => {
-    const status = document.querySelector('.tool-status.is-running');
-    const card = status ? status.closest('.tool') : null;
-    const details = card ? card.closest('details') : null;
-    const closedHidden = !!details && !details.open;
-    if (details) details.querySelector('summary').click();
-    return {
-      closedHidden,
-      openAfter: !!details && details.open,
-      visibleAfter: !!card && card.getClientRects().length > 0,
-    };
-  })()`)
-  check('nested command is hidden while thinking is closed', nestedReveal.closedHidden, true)
-  check('opening thinking reveals the nested command', nestedReveal.openAfter && nestedReveal.visibleAfter, true)
-  await shot('tool-running.png')
-
-  const labels = []
-  for (let i = 0; i < 12; i += 1) {
-    labels.push(await evaluate("document.querySelector('[data-tool-elapsed]')?.textContent"))
-    if (labels.includes('1s')) break
-    await sleep(150)
-  }
-  check('running tool timer advances', labels.includes('1s'), true)
+  check('tapping the activity line expands the turn', reveal.expanded, 'true')
+  check('the revealed detail is visible', reveal.detailVisible, true)
+  check('the tool card is nested in the turn steps', reveal.nested, true)
+  check('the tool card lives inside the detail', reveal.inDetail, true)
+  check('the expanded tool card is visible', reveal.cardVisible, true)
+  check('no tool card sits at the top level', reveal.topLevel, 0)
+  await shot('turn-tool-open.png')
 
   await waitForExpression(
-    "[...document.querySelectorAll('.tool-status.is-ok')].length > 0",
+    "(() => { const cards = [...document.querySelectorAll('.msg-assistant .tool')]; const card = cards[cards.length - 1]; return (card?.closest('.msg-assistant').querySelector('.turn-label')?.textContent || '').startsWith('Used 1 '); })()",
     20000
   )
-  await sleep(250)
-  const toolDone = await evaluate(`(() => {
-    const list = document.querySelectorAll('.tool-status.is-ok');
-    const card = list[list.length - 1].closest('.tool');
+  const turnDone = await evaluate(`(() => {
+    const cards = [...document.querySelectorAll('.msg-assistant .tool')];
+    const msg = cards[cards.length - 1].closest('.msg-assistant');
+    const card = [...msg.querySelectorAll('.tool')].pop();
     return {
-      elapsedGone: !card.querySelector('[data-tool-elapsed]'),
-      duration: card.querySelector('.tool-dur')?.textContent,
+      label: msg.querySelector('.turn-label')?.textContent,
+      subHidden: msg.querySelector('.turn-sub')?.hidden,
+      busy: msg.querySelector('.turn-activity')?.classList.contains('is-busy'),
+      duration: card ? card.querySelector('.tool-dur')?.textContent : null,
+      elapsedGone: card ? !card.querySelector('[data-tool-elapsed]') : null,
     };
   })()`)
-  check('tool timer stops when the call ends', toolDone.elapsedGone, true)
-  check('finished tool shows its duration', toolDone.duration, '812ms')
+  check('the finished turn reports its tool count', /^Used 1 pwsh$/.test(turnDone.label || ''), true)
+  check('the finished turn drops the command line', turnDone.subHidden, true)
+  check('the finished turn is no longer busy', turnDone.busy, false)
+  check('finished tool shows its duration', turnDone.duration, '812ms')
+  check('tool timer stops when the call ends', turnDone.elapsedGone, true)
+
+  // --- Copy stays out of the transcript until the message is tapped ---------
+  const copyHidden = await evaluate(`(() => {
+    const foot = document.querySelector('.msg-assistant .msg-foot');
+    return { hidden: !foot || foot.getClientRects().length === 0 };
+  })()`)
+  check('copy is hidden until the message is tapped', copyHidden.hidden, true)
+  const copyShown = await evaluate(`(() => {
+    const cards = [...document.querySelectorAll('.msg-assistant .tool')];
+    const msg = cards[cards.length - 1].closest('.msg-assistant');
+    msg.querySelector('.md').click();
+    const foot = msg.querySelector('.msg-foot');
+    return { visible: !!foot && foot.getClientRects().length > 0, label: foot?.textContent.trim() };
+  })()`)
+  check('tapping a message reveals its actions', copyShown.visible, true)
+  check('the revealed action is copy', /Copy/.test(copyShown.label || ''), true)
 
   // --- Drafts stay with their session across switches -----------------------
   const firstTitle = await evaluate("document.getElementById('session-title').textContent")

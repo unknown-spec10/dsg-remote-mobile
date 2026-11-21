@@ -98,7 +98,27 @@ without confirmation it offers **Check sessions** and **Create another**. Leavin
 
 ## Chat, approvals, questions
 
-- Streaming assistant text/reasoning, tool cards nested inside the turn's thinking block, and step activity.
+- **One quiet line per turn.** Each assistant message owns a `.turn-activity` disclosure:
+  `Used 21 Shell, Edit` when it finished (first-seen tool names, capped at four with `+N`,
+  `· N failed` when any failed), `Working · Shell` plus the command on a `.turn-sub` line
+  while a tool runs, and `Thinking · 4s` / `Thought 12s` when the turn only reasoned.
+  Tapping it opens `.turn-detail`, which holds the reasoning markdown (`.reasoning-body`)
+  and the per-tool cards (`.turn-steps`); the label updates live from `turnToolStats()`.
+  The old `<details class="reasoning">` block and its rail are gone — expanding the turn is
+  the single way to inspect it.
+- **Settled cards fold.** A resolved question/approval renders a `.card-summary` button
+  (`✓ Answered · Staging +1 more`, `✓ Approved · pwsh — npm run build`) and hides the
+  original card markup in `.card-body`; tapping toggles `.is-open`. A card answered live
+  gets `expanded = true` for that visit; one rebuilt from history starts folded.
+- **Message actions are tap-revealed.** `Copy` and the timestamp live in `.msg-foot`, which
+  is `display: none` until the message body is tapped (`.is-actions-shown`). Long-press
+  still opens the message action sheet.
+- The header is a single row — drawer · title/status · Activity toggle · new · overflow. The
+  Activity view is a toggle (`#btn-activity`, `aria-pressed`, badge dot) rather than a tab
+  row; `setView()` binds both directions.
+- The composer meta row (`#composer-meta`) only renders when it says something (upload,
+  offline/reconnect, archived, running with Queue/Steer, context warning); an idle "Ready"
+  line is hidden. The model/effort chip stays in the session menu.
 - **Activity → Subagents** is the native monitor for child sessions: running/idle rows with elapsed
 time, mode (continuable/one-shot/external) and a read-only transcript sheet. It uses the
 cold-safe Host catalog plus summary fallback; live status arrives as `subagents.changed` and a
@@ -140,10 +160,10 @@ parent/desktop.
   that is limited to once per measured cost window (capped at 500 ms) so long code blocks do not
   block every frame, while the final answer always renders unthrottled. See
   `paintLiveMarkdown`/`markdown-throttle` in `mobile/app.js`.
-- The reasoning block is a live timeline step: a pulsing dot, a shimmering `Thinking · Ns` title
-  with a one-second clock, then `Thought for N seconds`. It opens while reasoning is active and
-  folds when the answer starts (a manual toggle wins). Tool calls for the turn are appended inside
-  it and are hidden with the block; a tool-only assistant block titles itself "Steps".
+- The turn disclosure is a live timeline step: a pulsing dot, `Thinking · Ns` with a one-second
+  clock, then `Working · tool` plus the command while a tool runs, then `Used N tool, tool`.
+  The reasoning markdown and the tool cards live inside the folded detail, so the answer keeps
+  the screen; a tap opens them and a second tap folds them back.
   Running tool cards shimmer their `Running` label and show a one-second elapsed timer; the
   finished card switches to the Host's duration. The per-second tick only runs while the session
   runs.

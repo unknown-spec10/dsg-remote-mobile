@@ -262,7 +262,8 @@ for (const name of publishedText) {
 // "move to project" picker (grouping fix), which needs no extra request.
 const kbytes = (bytes) => (bytes / 1024).toFixed(1)
 const budgets = [
-  ['mobile/app.js', 420 * 1024, 100 * 1024],
+  // 432 KB raw (was 420): the per-turn disclosure + settled-card summaries.
+  ['mobile/app.js', 432 * 1024, 100 * 1024],
 ]
 for (const [name, rawLimit, gzipLimit] of budgets) {
   const body = readFileSync(join(root, name))

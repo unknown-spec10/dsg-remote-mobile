@@ -61,6 +61,15 @@ Short rationale for choices that are easy to "clean up" incorrectly.
   `workspaceId` (older clients, typed paths), and `session.attach` repairs sessions that were
   already created without one. Attach stays navigation-only and the Host validates that the
   session's own cwd resolves to the project root.
+- **The transcript is density-first** (after a reference-chat review): one folded
+  `Used N Tool, Tool` line per turn instead of a thinking rail per turn plus one card per
+  tool call; settled questions/approvals fold to a one-line summary; per-message Copy is
+  reveal-on-tap; the header is a single row with an Activity toggle instead of a second tab
+  row; the composer meta row only appears when it has something to say. The serif prose is
+  kept (it is the product's character) but smaller/tighter (16 px / 1.45). Rationale: a
+  20-tool turn used to occupy more than one screen and pushed the answer away, and answered
+  cards stayed full-size forever. Activity remains the exhaustive detail view, so folding
+  loses nothing.
 - **Archived sessions are hidden by default**, matching the desktop default filter; an explicit
   **Show archived (N)** control is the escape hatch. The old always-visible collapsed footer group
   was removed after user feedback.

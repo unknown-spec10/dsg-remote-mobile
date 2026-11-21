@@ -352,6 +352,51 @@ try {
   check('resolved answers', resolved.answers, ['Other: Custom answer', 'Skipped'])
   check('resolved outcome', resolved.outcome, 'Answered')
   await shot('question-resolved.png')
+
+  // A card answered in this visit stays open, and folds to one summary line.
+  const cardState = await evaluate(`(() => {
+    const list = document.querySelectorAll('.question.is-resolved:not([data-question-source="history"])');
+    const card = list[list.length - 1];
+    const summary = card.querySelector('.card-summary');
+    const body = card.querySelector('.card-body');
+    return {
+      summary: !!summary,
+      expanded: summary?.getAttribute('aria-expanded'),
+      bodyVisible: !!body && body.getClientRects().length > 0,
+      preview: summary?.querySelector('.card-summary-sub')?.textContent,
+    };
+  })()`)
+  check('a settled card offers a summary line', cardState.summary, true)
+  check('a just-answered card stays open', cardState.expanded, 'true')
+  check('the just-answered body is visible', cardState.bodyVisible, true)
+  check('the summary previews the answer', /Custom answer/.test(cardState.preview || ''), true)
+  const folded = await evaluate(`(() => {
+    const list = document.querySelectorAll('.question.is-resolved:not([data-question-source="history"])');
+    const card = list[list.length - 1];
+    const summary = card.querySelector('.card-summary');
+    summary.click();
+    const collapsed = !card.querySelector('.card-body').getClientRects().length;
+    summary.click();
+    const reopened = !!card.querySelector('.card-body').getClientRects().length;
+    return { collapsed, reopened, expanded: summary.getAttribute('aria-expanded') };
+  })()`)
+  check('tapping the summary folds the settled card', folded.collapsed, true)
+  check('tapping again reopens it', folded.reopened, true)
+  check('the summary tracks its state', folded.expanded, 'true')
+
+  // A settled card rebuilt from history starts folded (the scrollback stays clean).
+  const historyCard = await evaluate(`(() => {
+    const card = document.querySelector('.question.is-resolved[data-question-source="history"]');
+    if (!card) return { present: false };
+    return {
+      present: true,
+      summary: !!card.querySelector('.card-summary'),
+      open: card.classList.contains('is-open'),
+      bodyVisible: !!card.querySelector('.card-body')?.getClientRects().length,
+    };
+  })()`)
+  check('a settled card from history renders its summary', historyCard.present && historyCard.summary, true)
+  check('the history card body starts hidden', historyCard.bodyVisible, false)
   await dismissApproval()
 
   // --- Validation jump: skip the last question with an untouched earlier one -

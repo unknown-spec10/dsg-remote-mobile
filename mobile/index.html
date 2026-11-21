@@ -252,6 +252,10 @@
         <p class="session-sub"><span class="statusdot" id="status-dot" aria-hidden="true"></span><span id="session-state">Connecting…</span></p>
       </div>
       <div class="topbar-side topbar-actions">
+        <button class="iconbtn" id="btn-activity" type="button" aria-label="Show activity" aria-pressed="false" aria-controls="view-activity">
+          <svg class="icon" aria-hidden="true"><use href="#i-activity"></use></svg>
+          <span class="activity-badge" id="activity-badge" hidden></span>
+        </button>
         <button class="iconbtn" id="btn-new" type="button" aria-label="New session" aria-haspopup="dialog">
           <svg class="icon" aria-hidden="true"><use href="#i-compose"></use></svg>
         </button>
@@ -266,11 +270,6 @@
       </div>
     </header>
 
-    <div class="tabs" role="tablist" aria-label="Views">
-      <button class="tab is-active" id="tab-chat" type="button" role="tab" aria-selected="true" aria-controls="view-chat">Chat</button>
-      <button class="tab" id="tab-activity" type="button" role="tab" aria-selected="false" aria-controls="view-activity">Activity<span class="tab-badge" id="tab-badge" hidden></span></button>
-    </div>
-
     <div class="banner" id="banner" role="status" hidden>
       <svg class="icon banner-icon" aria-hidden="true"><use href="#i-wifi-off"></use></svg>
       <span class="banner-text" id="banner-text">Reconnecting…</span>
@@ -278,7 +277,7 @@
     </div>
 
     <main class="main">
-      <section class="view view-chat" id="view-chat" role="tabpanel" aria-labelledby="tab-chat">
+      <section class="view view-chat" id="view-chat" role="region" aria-label="Chat">
         <div class="chat-scroll" id="chat-scroll">
           <div class="messages" id="messages" role="log" aria-live="polite" aria-relevant="additions"></div>
         </div>
@@ -288,7 +287,7 @@
         </button>
       </section>
 
-      <section class="view view-activity" id="view-activity" role="tabpanel" aria-labelledby="tab-activity" hidden>
+      <section class="view view-activity" id="view-activity" role="region" aria-label="Activity" hidden>
         <div class="activity-bar">
           <div class="segmented" id="activity-filter" role="group" aria-label="Filter activity">
             <button class="seg-btn is-active" type="button" data-filter="all" aria-pressed="true">All</button>
@@ -328,7 +327,7 @@
             </button>
           </div>
         </div>
-        <div class="composer-meta">
+        <div class="composer-meta" id="composer-meta">
           <span class="composer-note" id="composer-note">Ready</span>
           <div class="composer-right">
             <div class="prompt-mode" id="prompt-mode" role="group" aria-label="Send mode" hidden>

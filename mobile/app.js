@@ -570,12 +570,11 @@ import {
       'btn-sessions',
       'btn-new',
       'btn-menu',
+      'btn-activity',
+      'activity-badge',
       'session-title',
       'session-state',
       'status-dot',
-      'tab-chat',
-      'tab-activity',
-      'tab-badge',
       'subagents-panel',
       'banner',
       'banner-text',
@@ -595,6 +594,7 @@ import {
       'btn-stop',
       'btn-mic',
       'btn-send',
+      'composer-meta',
       'composer-note',
       'composer-model',
       'menu-ring',
@@ -2247,7 +2247,8 @@ import {
       startedAt: Date.now(),
       reasoningStartedAt: 0,
       reasoningEndedAt: 0,
-      reasonUserToggled: false,
+      turnOpen: false,
+      showActions: false,
       _textDirty: false,
       _reasonDirty: false
     };
@@ -2318,9 +2319,7 @@ import {
     item._mdTimer = 0;
     item._reasonTimer = 0;
     endReasoningClock(item);
-    refreshReasoningHeader(item);
-    updateAssistantStepState(item);
-    if (item.reasonItem && !item.reasonUserToggled) item.reasonItem.open = false;
+    refreshTurnActivity(item);
     if (item.node) item.node.classList.remove('is-streaming');
     if (item.mdEl) item.mdEl.replaceChildren(renderMarkdown(item.text || ''));
     if (item.reasonBody && item.reasoning) {
@@ -2339,48 +2338,94 @@ import {
   }
 
   function reasoningLabel(item) {
-    if (!item.reasoning && !item.reasoningStartedAt) return 'Reasoning';
     var seconds = Math.max(1, Math.round(reasoningElapsedMs(item) / 1000));
     if (reasoningActive(item)) return 'Thinking · ' + seconds + 's';
-    return 'Thought for ' + seconds + (seconds === 1 ? ' second' : ' seconds');
-  }
-
-  function refreshReasoningHeader(item) {
-    if (!item || !item.reasonTitleEl) return;
-    var active = reasoningActive(item);
-    var label = reasoningLabel(item);
-    if (item.reasonTitleEl.textContent !== label) {
-      item.reasonTitleEl.textContent = label;
-    }
-    item.reasonTitleEl.classList.toggle('is-shimmer', active);
-    if (item.reasonItem) item.reasonItem.classList.toggle('is-active', active);
-  }
-
-  function hasAssistantSteps(item) {
-    return !!(item && item.stepsEl && item.stepsEl.childElementCount > 0);
+    return 'Thought ' + seconds + 's';
   }
 
   /**
-   * The tools a turn runs live inside the assistant's thinking block, like the
-   * desktop timeline. Show it when either reasoning or a step exists; a manual
-   * collapse is respected.
+   * One quiet line per turn, like the reference chat client: the tool summary
+   * when the turn ran tools ("Used 21 Shell, Edit"), the live tool while one
+   * runs ("Working · Shell" + its command), or the thinking duration when the
+   * turn only reasoned. Expanding it reveals the reasoning text and the
+   * per-tool cards, so the answer itself keeps the screen.
    */
-  function updateAssistantStepState(item) {
-    if (!item || !item.reasonItem) return;
-    var steps = hasAssistantSteps(item);
-    var show = !!(item.reasoning || steps);
-    item.reasonItem.hidden = !show;
-    if (!show) return;
-    if (!item.reasoning) {
-      if (item.reasonTitleEl) item.reasonTitleEl.textContent = 'Steps';
-      if (item.reasonTitleEl) item.reasonTitleEl.classList.remove('is-shimmer');
-      item.reasonItem.classList.remove('is-active');
-    } else {
-      refreshReasoningHeader(item);
+  function refreshTurnActivity(item) {
+    if (!item || !item.turnEl) return;
+    var stats = turnToolStats(item);
+    var running = stats.running;
+    var show = stats.count > 0 || !!item.reasoning;
+    item.turnEl.hidden = !show;
+    if (!show) {
+      if (item.turnDetailEl) item.turnDetailEl.hidden = true;
+      return;
     }
-    /* Default closed: only an in-progress reasoning block opens itself, and a
-       manual toggle is always preserved. */
-    if (!item.reasonUserToggled && !reasoningActive(item)) item.reasonItem.open = false;
+    var label = '';
+    var sub = '';
+    var busy = false;
+    if (running) {
+      busy = true;
+      label = 'Working · ' + (running.name || 'tool');
+      /* The command itself is more informative than the generic tool title. */
+      sub = String(running.argsPreview || running.title || '');
+    } else if (stats.count > 0) {
+      label =
+        'Used ' +
+        stats.count +
+        ' ' +
+        summarizeToolNames(stats.names) +
+        (stats.failed > 0 ? ' · ' + stats.failed + ' failed' : '');
+    } else {
+      label = reasoningLabel(item);
+      busy = reasoningActive(item);
+    }
+    if (item.turnLabelEl && item.turnLabelEl.textContent !== label) {
+      item.turnLabelEl.textContent = label;
+    }
+    if (item.turnSubEl) {
+      if (item.turnSubEl.textContent !== sub) item.turnSubEl.textContent = sub;
+      item.turnSubEl.hidden = sub.length === 0;
+    }
+    item.turnEl.classList.toggle('is-busy', busy);
+    item.turnEl.classList.toggle('is-failed', stats.failed > 0);
+    item.turnEl.setAttribute('aria-expanded', item.turnOpen ? 'true' : 'false');
+    if (item.turnDetailEl) item.turnDetailEl.hidden = !item.turnOpen;
+  }
+
+  /** Count and name the tools nested under one assistant turn. */
+  function turnToolStats(item) {
+    var stats = { count: 0, failed: 0, names: [], running: null };
+    if (!item || !item.stepsEl) return stats;
+    var nodes = item.stepsEl.children;
+    for (var i = 0; i < nodes.length; i += 1) {
+      var tool = nodes[i] ? nodes[i].__rmItem : null;
+      if (!tool || tool.kind !== 'tool') continue;
+      stats.count += 1;
+      var name = tool.name || 'tool';
+      if (stats.names.indexOf(name) === -1) stats.names.push(name);
+      if (tool.ok === false) stats.failed += 1;
+      if (runningTool(tool) && stats.running === null) {
+        /* first running tool wins the "Working ·" label */
+        stats.running = tool;
+      }
+    }
+    return stats;
+  }
+
+  function runningTool(tool) {
+    return !!(tool && (tool.ok === null || tool.ok === undefined));
+  }
+
+  /** `Shell, Edit, Read, Write +2` — first-seen order, capped for one line. */
+  function summarizeToolNames(names) {
+    var shown = names.slice(0, 4);
+    var extra = names.length - shown.length;
+    return shown.join(', ') + (extra > 0 ? ' +' + extra : '');
+  }
+
+  /** Whether this turn has anything worth a disclosure at all. */
+  function hasAssistantActivity(item) {
+    return !!(item && (item.reasoning || turnToolStats(item).count > 0));
   }
 
   /** The assistant message the next tool call belongs to, if any. */
@@ -2399,12 +2444,12 @@ import {
   function endReasoningClock(item) {
     if (!item || item.reasoningEndedAt || !item.reasoning) return;
     item.reasoningEndedAt = Date.now();
-    refreshReasoningHeader(item);
+    refreshTurnActivity(item);
   }
 
   /** One per-second tick for the live reasoning clock. */
   function updateLiveTimers() {
-    if (S.live) refreshReasoningHeader(S.live);
+    if (S.live) refreshTurnActivity(S.live);
     refreshSubagentClocks();
   }
 
@@ -2454,31 +2499,20 @@ import {
   function paintLive() {
     var item = S.live;
     if (!item || !item.node) return;
-    /* The answer has started: stop the thinking clock and fold the block
-       (including its nested tool steps) unless the reader opened it. */
+    /* The answer has started: stop the thinking clock. */
     if (item.text && item.reasoning && !item.reasoningEndedAt) {
       endReasoningClock(item);
-      if (!item.reasonUserToggled) item.reasonItem.open = false;
     }
-    if (item.reasonItem) {
-      if (item.reasoning) {
-        item.reasonItem.hidden = false;
-        refreshReasoningHeader(item);
-        paintLiveMarkdown(
-          item,
-          item.reasonBody,
-          item.reasoning,
-          '_reasonDirty',
-          '_reasonNextAt',
-          '_reasonTimer',
-          false
-        );
-        if (!item.text && !item.reasoningEndedAt && !item.reasonUserToggled) {
-          item.reasonItem.open = true;
-        }
-      } else {
-        updateAssistantStepState(item);
-      }
+    if (item.reasonBody && item.reasoning) {
+      paintLiveMarkdown(
+        item,
+        item.reasonBody,
+        item.reasoning,
+        '_reasonDirty',
+        '_reasonNextAt',
+        '_reasonTimer',
+        false
+      );
     }
     paintLiveMarkdown(
       item,
@@ -2489,6 +2523,7 @@ import {
       '_mdTimer',
       true
     );
+    refreshTurnActivity(item);
     if (S.pinned) scrollToBottom(false);
   }
 
@@ -2566,6 +2601,8 @@ import {
             ? ''
             : String(frame.output).slice(0, MAX_TOOL_OUTPUT);
         questionItem.readOnly = true;
+        /* Keep the settled card open for this visit; a rebuild folds it. */
+        questionItem.expanded = true;
         unregisterQuestion(questionItem);
         if (questionItem.node) refreshQuestionNode(questionItem);
         syncQuestionActivity(questionItem);
@@ -2681,6 +2718,8 @@ import {
     item.resolved = true;
     item.outcome = frame.outcome || 'unavailable';
     item.answering = false;
+    /* Show the settled card once; a rebuild collapses it to the summary line. */
+    item.expanded = true;
     S.approvals.delete(frame.requestId);
     refreshApprovalNode(item);
     updateActivityApproval(item);
@@ -3439,6 +3478,8 @@ import {
     item.outcome = outcome;
     item.resolvedAnswers = normalizeAnswers(frame.answers);
     item.readOnly = true;
+    /* Keep the settled card open for this visit; a rebuild folds it. */
+    item.expanded = true;
     unregisterQuestion(item);
     if (item.node) refreshQuestionNode(item);
     syncQuestionActivity(item);
@@ -4077,12 +4118,13 @@ import {
     for (var i = 0; i < S.messages.length; i++) {
       var message = S.messages[i];
       /* Rebuild the same grouping the live path uses: tool rows belong to the
-         assistant message before them, inside its thinking block. */
+         assistant message before them, inside its turn disclosure. */
       if (message.kind === 'tool' && lastAssistant && lastAssistant.stepsEl) {
         var toolNode = renderTool(message);
         toolNode.__rmItem = message;
+        message.nestedUnder = lastAssistant;
         lastAssistant.stepsEl.appendChild(toolNode);
-        updateAssistantStepState(lastAssistant);
+        refreshTurnActivity(lastAssistant);
         continue;
       }
       var node = renderItem(message);
@@ -4131,7 +4173,7 @@ import {
         var toolNode = renderTool(item);
         toolNode.__rmItem = item;
         host.stepsEl.appendChild(toolNode);
-        updateAssistantStepState(host);
+        refreshTurnActivity(host);
         renderTypingNode();
         if (S.pinned) scrollToBottom(false);
         else markUnreadBelow();
@@ -4365,39 +4407,43 @@ import {
       class:
         'msg msg-assistant' +
         (item.streaming ? ' is-streaming' : '') +
-        (item.showTs ? ' is-time-shown' : '')
+        (item.showTs ? ' is-time-shown' : '') +
+        (item.showActions ? ' is-actions-shown' : '')
     });
 
-    var reasoningIsActive = reasoningActive(item);
-    var details = el('details', {
-      class: 'reasoning' + (reasoningIsActive ? ' is-active' : ''),
-      attrs: { hidden: item.reasoning ? null : '' }
+    /* Turn disclosure: the label carries what the turn did, the body carries
+       the reasoning text and the tool cards. Folded unless the reader opened it. */
+    var activity = el('button', {
+      class: 'turn-activity',
+      attrs: {
+        type: 'button',
+        'aria-expanded': item.turnOpen ? 'true' : 'false'
+      }
     });
-    var summary = el('summary', { class: 'reasoning-summary' });
-    summary.appendChild(
-      el('span', { class: 'reasoning-dot', attrs: { 'aria-hidden': 'true' } })
+    activity.append(
+      el('span', { class: 'turn-dot', attrs: { 'aria-hidden': 'true' } }),
+      el(
+        'span',
+        { class: 'turn-text' },
+        el('span', { class: 'turn-label' }),
+        el('span', { class: 'turn-sub', hidden: '' })
+      ),
+      el('span', { class: 'turn-chevron' }, icon('chevron-down'))
     );
-    var reasonTitle = el('span', {
-      class: 'reasoning-title' + (reasoningIsActive ? ' is-shimmer' : ''),
-      text: reasoningLabel(item)
-    });
-    summary.appendChild(reasonTitle);
-    details.appendChild(summary);
+    var detail = el('div', { class: 'turn-detail' });
+    detail.hidden = !item.turnOpen;
     var reasonBody = el('div', { class: 'reasoning-body' });
-    if (item.reasoning) {
-      reasonBody.appendChild(renderMarkdown(item.reasoning));
-      if (reasoningIsActive) details.open = true;
-    }
-    /* Tool calls for this turn are appended here, under the thinking text.
-       They sit beside .reasoning-body because streaming replaces that body. */
+    if (item.reasoning) reasonBody.appendChild(renderMarkdown(item.reasoning));
+    /* Tool calls for this turn are appended here; they sit beside the
+       reasoning body because streaming replaces that body. */
     var stepsEl = el('div', { class: 'turn-steps' });
-    var detailsBody = el('div', { class: 'reasoning-content' });
-    detailsBody.append(reasonBody, stepsEl);
-    details.appendChild(detailsBody);
-    summary.addEventListener('click', function () {
-      item.reasonUserToggled = true;
+    detail.append(reasonBody, stepsEl);
+    activity.addEventListener('click', function () {
+      item.turnOpen = !item.turnOpen;
+      detail.hidden = !item.turnOpen;
+      activity.setAttribute('aria-expanded', item.turnOpen ? 'true' : 'false');
     });
-    wrap.appendChild(details);
+    wrap.append(activity, detail);
 
     var md = el('div', { class: 'md' });
     if (item.text) {
@@ -4407,8 +4453,8 @@ import {
     }
     wrap.appendChild(md);
 
-    /* Per-message actions: copy the prose, or tap the message to reveal
-       its timestamp (kept out of the way until asked for). */
+    /* Per-message actions stay out of the way until the message is tapped:
+       a quiet footer on every reply is most of the transcript's clutter. */
     var foot = el('div', { class: 'msg-foot' });
     var copy = el('button', {
       class: 'msg-action',
@@ -4434,16 +4480,23 @@ import {
     md.addEventListener('click', function (event) {
       var target = event.target;
       if (target && target.closest && target.closest('a, button')) return;
-      item.showTs = !item.showTs;
-      wrap.classList.toggle('is-time-shown', !!item.showTs);
+      item.showActions = !item.showActions;
+      wrap.classList.toggle('is-actions-shown', !!item.showActions);
+      if (timeText && item.showActions) {
+        item.showTs = true;
+        wrap.classList.add('is-time-shown');
+      }
     });
 
     item.node = wrap;
     item.mdEl = md;
-    item.reasonItem = details;
+    item.turnEl = activity;
+    item.turnLabelEl = activity.querySelector('.turn-label');
+    item.turnSubEl = activity.querySelector('.turn-sub');
+    item.turnDetailEl = detail;
     item.reasonBody = reasonBody;
-    item.reasonTitleEl = reasonTitle;
     item.stepsEl = stepsEl;
+    refreshTurnActivity(item);
     return wrap;
   }
 
@@ -4538,6 +4591,8 @@ import {
 
     item.node = wrap;
     item.expanded = open;
+    /* The turn summary counts its tool rows through this binding. */
+    wrap.__rmItem = item;
     return wrap;
   }
 
@@ -4624,7 +4679,10 @@ import {
     var old = item.node;
     if (!old || !old.parentNode) return;
     var fresh = renderTool(item);
+    fresh.__rmItem = item;
     old.parentNode.replaceChild(fresh, old);
+    item.node = fresh;
+    if (item.nestedUnder) refreshTurnActivity(item.nestedUnder);
   }
 
   /* ---------- Question cards ---------------------------------------------- */
@@ -5298,14 +5356,15 @@ import {
       });
       headActions.appendChild(close);
     }
-    wrap.appendChild(el('div', { class: 'question-head' }, titles, headActions));
+    var headNode = el('div', { class: 'question-head' }, titles, headActions);
 
     var foreignSession = isForeignInteraction(item);
     item.otherSession = foreignSession;
+    var sessionNode = null;
     if (foreignSession) {
       var foreignLabel =
         sessionLabelFor(item.sessionId) || item.sessionLabel || 'another session';
-      var sessionRow = el(
+      sessionNode = el(
         'div',
         { class: 'question-session' },
         el('span', { text: 'In ' + foreignLabel })
@@ -5318,12 +5377,18 @@ import {
       openSessionButton.addEventListener('click', function () {
         openSession(item.sessionId, {});
       });
-      sessionRow.appendChild(openSessionButton);
-      wrap.appendChild(sessionRow);
+      sessionNode.appendChild(openSessionButton);
     }
 
+    /* Resolved cards collapse to one line: a settled interaction should not
+       keep a screenful of its own answer in the scrollback. The body keeps the
+       exact markup the live card uses, so expanding it loses nothing. */
+    var body = el('div', { class: 'card-body' });
+    body.appendChild(headNode);
+    if (sessionNode) body.appendChild(sessionNode);
+
     if (!item.questions.length) {
-      wrap.appendChild(
+      body.appendChild(
         el('p', {
           class: 'question-empty',
           text:
@@ -5332,6 +5397,11 @@ import {
               : 'No question details were recorded.'
         })
       );
+      if (ready) {
+        wrap.appendChild(body);
+      } else {
+        appendCollapsedCard(wrap, item, resolvedQuestionSummary(item), body);
+      }
       item.node = wrap;
       return wrap;
     }
@@ -5339,21 +5409,22 @@ import {
     if (ready && !waiting) {
       var review = planReviewOf(item);
       if (review) {
-        wrap.appendChild(renderPlanReview(item, review));
+        body.appendChild(renderPlanReview(item, review));
       } else {
-        wrap.appendChild(renderQuestionBlock(item, current));
-        wrap.appendChild(renderQuestionFoot(item));
+        body.appendChild(renderQuestionBlock(item, current));
+        body.appendChild(renderQuestionFoot(item));
       }
-      syncQuestionErrorState(item, wrap);
+      syncQuestionErrorState(item, body);
+      wrap.appendChild(body);
     } else if (waiting) {
       var pendingReview = planReviewOf(item);
       if (pendingReview) {
         /* Keep the decision card while its answer is in flight; its controls
            are locked, so no spinner is needed on top of it. */
-        wrap.appendChild(renderPlanReview(item, pendingReview));
+        body.appendChild(renderPlanReview(item, pendingReview));
       } else {
-        wrap.appendChild(renderQuestionBlock(item, current));
-        wrap.appendChild(
+        body.appendChild(renderQuestionBlock(item, current));
+        body.appendChild(
           el(
             'div',
             { class: 'question-waiting', attrs: { role: 'status' } },
@@ -5362,15 +5433,56 @@ import {
           )
         );
       }
+      wrap.appendChild(body);
     } else {
       item.questions.forEach(function (q, index) {
-        wrap.appendChild(renderQuestionSummaryBlock(item, q, index));
+        body.appendChild(renderQuestionSummaryBlock(item, q, index));
       });
-      wrap.appendChild(renderQuestionOutcome(item));
+      appendCollapsedCard(wrap, item, resolvedQuestionSummary(item), body);
     }
 
     item.node = wrap;
     return wrap;
+  }
+
+  /**
+   * Compact summary button + collapsible body, shared by settled questions and
+   * approvals. `body` is always built, so expanding is a pure visibility toggle.
+   */
+  function appendCollapsedCard(wrap, item, summary, body) {
+    var open = item.expanded === true;
+    wrap.classList.toggle('is-open', open);
+    summary.setAttribute('aria-expanded', open ? 'true' : 'false');
+    summary.addEventListener('click', function () {
+      item.expanded = !item.expanded;
+      wrap.classList.toggle('is-open', !!item.expanded);
+      summary.setAttribute('aria-expanded', item.expanded ? 'true' : 'false');
+    });
+    wrap.appendChild(summary);
+    wrap.appendChild(body);
+  }
+
+  /** `✓ Answered  Staging +1 more` — one line for a settled question card. */
+  function resolvedQuestionSummary(item) {
+    var button = el('button', { class: 'card-summary', attrs: { type: 'button' } });
+    var preview = '';
+    if (item.questions && item.questions.length) {
+      preview = answerSummary(item, item.questions[0], 0);
+      if (item.questions.length > 1) {
+        preview += ' +' + (item.questions.length - 1) + ' more';
+      }
+    }
+    if (!preview) preview = firstQuestionText(item.questions) || '';
+    button.append(
+      el(
+        'span',
+        { class: 'card-summary-main' },
+        renderQuestionOutcome(item),
+        el('span', { class: 'card-summary-sub', text: preview })
+      ),
+      el('span', { class: 'turn-chevron' }, icon('chevron-down'))
+    );
+    return button;
   }
   function refreshQuestionNode(item) {
     var old = item.node;
@@ -5481,38 +5593,42 @@ import {
     var wrap = el('div', {
       class: 'approval' + (item.resolved ? ' is-resolved' : '')
     });
-    wrap.appendChild(
+    var body = el('div', { class: 'card-body' });
+
+    var titles = el(
+      'div',
+      { class: 'approval-titles' },
+      el('p', {
+        class: 'approval-eyebrow',
+        text: item.title || 'Approval required'
+      }),
+      el('p', { class: 'approval-tool', text: item.toolName || 'tool' })
+    );
+    var risk = approvalRisk(item);
+    titles.appendChild(
+      el('span', {
+        class: 'risk-chip is-' + risk.level,
+        text: risk.label,
+        attrs: { title: 'Derived from the requested command' }
+      })
+    );
+    body.appendChild(
       el(
         'div',
         { class: 'approval-head' },
         el('span', { class: 'approval-glyph' }, icon('alert')),
-        el(
-          'div',
-          { class: 'approval-titles' },
-          el('p', {
-            class: 'approval-eyebrow',
-            text: item.title || 'Approval required'
-          }),
-          el('p', { class: 'approval-tool', text: item.toolName || 'tool' })
-        )
+        titles
       )
     );
-    var risk = approvalRisk(item);
-    var riskChip = el('span', {
-      class: 'risk-chip is-' + risk.level,
-      text: risk.label,
-      attrs: { title: 'Derived from the requested command' }
-    });
-    wrap.querySelector('.approval-titles').appendChild(riskChip);
 
     var reasonText = item.displayReason || item.reason;
     if (reasonText) {
-      wrap.appendChild(el('p', { class: 'approval-reason', text: reasonText }));
+      body.appendChild(el('p', { class: 'approval-reason', text: reasonText }));
     }
     var argsBlock = approvalArgsBlock(item);
-    if (argsBlock) wrap.appendChild(argsBlock);
+    if (argsBlock) body.appendChild(argsBlock);
     if (item.callId) {
-      wrap.appendChild(
+      body.appendChild(
         el('p', { class: 'approval-meta', text: 'Call ' + item.callId })
       );
     }
@@ -5523,7 +5639,7 @@ import {
         sessionLabelFor(item.sessionId) ||
         item.sessionLabel ||
         'another session';
-      wrap.appendChild(
+      body.appendChild(
         el('p', {
           class: 'approval-meta',
           text: 'This approval belongs to ' + foreignApprovalLabel
@@ -5537,12 +5653,12 @@ import {
       openSessionBtn.addEventListener('click', function () {
         openSession(item.sessionId, {});
       });
-      wrap.appendChild(el('div', { class: 'approval-actions' }, openSessionBtn));
+      body.appendChild(el('div', { class: 'approval-actions' }, openSessionBtn));
     }
 
     var canApprove = deviceCanApprove();
     if (item.resolved) {
-      wrap.appendChild(approvalOutcomeNode(item));
+      appendCollapsedCard(wrap, item, approvalSummary(item), body);
     } else {
       var reject = el('button', {
         class: 'btn btn-ghost',
@@ -5564,11 +5680,11 @@ import {
       allow.addEventListener('click', function () {
         answerApproval(item, 'allow');
       });
-      wrap.appendChild(
+      body.appendChild(
         el('div', { class: 'approval-actions' }, reject, allow)
       );
       if (!canApprove) {
-        wrap.appendChild(
+        body.appendChild(
           el('p', {
             class: 'approval-readonly',
             text:
@@ -5576,10 +5692,31 @@ import {
           })
         );
       }
+      wrap.appendChild(body);
     }
 
     item.node = wrap;
     return wrap;
+  }
+
+  /** `✓ Approved  pwsh — npm run build` — one line for a settled approval. */
+  function approvalSummary(item) {
+    var subject = String(item.toolName || 'tool');
+    var reason = String(item.displayReason || item.reason || '');
+    var button = el('button', { class: 'card-summary', attrs: { type: 'button' } });
+    button.append(
+      el(
+        'span',
+        { class: 'card-summary-main' },
+        approvalOutcomeNode(item),
+        el('span', {
+          class: 'card-summary-sub',
+          text: reason ? subject + ' — ' + reason : subject
+        })
+      ),
+      el('span', { class: 'turn-chevron' }, icon('chevron-down'))
+    );
+    return button;
   }
 
   function approvalOutcomeNode(item) {
@@ -6013,6 +6150,12 @@ import {
     refs.composerModel.textContent = label;
     refs.composerModel.hidden = !label || modeVisible;
 
+    /* The meta row only earns its space when it says something: an idle
+       "Ready · model" line is pure chrome. The model also lives in the menu. */
+    if (refs.composerMeta) {
+      refs.composerMeta.hidden = note.textContent === 'Ready' && !modeVisible;
+    }
+
     if (voice.active) {
       refs.composerInput.placeholder = 'Listening…';
     } else if (sessionIsArchived()) {
@@ -6054,14 +6197,15 @@ import {
 
   function updateActivityBadge() {
     var show = S.unseenActivity > 0;
-    refs.tabBadge.hidden = !show;
+    if (!refs.activityBadge) return;
+    refs.activityBadge.hidden = !show;
     if (show) {
-      refs.tabBadge.setAttribute(
+      refs.activityBadge.setAttribute(
         'aria-label',
         S.unseenActivity + ' new activity events'
       );
     } else {
-      refs.tabBadge.removeAttribute('aria-label');
+      refs.activityBadge.removeAttribute('aria-label');
     }
   }
 
@@ -7975,10 +8119,14 @@ import {
     if (!chat) stopVoice({ quiet: true, commit: true });
     refs.viewChat.hidden = !chat;
     refs.viewActivity.hidden = chat;
-    refs.tabChat.classList.toggle('is-active', chat);
-    refs.tabActivity.classList.toggle('is-active', !chat);
-    refs.tabChat.setAttribute('aria-selected', String(chat));
-    refs.tabActivity.setAttribute('aria-selected', String(!chat));
+    if (refs.btnActivity) {
+      refs.btnActivity.classList.toggle('is-active', !chat);
+      refs.btnActivity.setAttribute('aria-pressed', String(!chat));
+      refs.btnActivity.setAttribute(
+        'aria-label',
+        chat ? 'Show activity' : 'Show chat'
+      );
+    }
 
     if (!chat) {
       S.unseenActivity = 0;
@@ -7990,6 +8138,11 @@ import {
       updateJump();
       if (S.pinned) scrollToBottom(false);
     }
+  }
+
+  /** The header's Activity toggle: one button, both directions. */
+  function toggleView() {
+    setView(S.view === 'activity' ? 'chat' : 'activity');
   }
 
   /* ---------- Sheets ------------------------------------------------------ */
@@ -10679,12 +10832,7 @@ import {
     refs.btnMenu.addEventListener('click', function () {
       openSheet('menu');
     });
-    refs.tabChat.addEventListener('click', function () {
-      setView('chat');
-    });
-    refs.tabActivity.addEventListener('click', function () {
-      setView('activity');
-    });
+    refs.btnActivity.addEventListener('click', toggleView);
     refs.jump.addEventListener('click', function () {
       scrollToBottom(true);
     });

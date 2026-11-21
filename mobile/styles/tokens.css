@@ -78,8 +78,8 @@
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
     "Liberation Mono", monospace;
 
-  --prose-size: 17.5px;
-  --prose-line: 1.55;
+  --prose-size: 16px;
+  --prose-line: 1.45;
 
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);

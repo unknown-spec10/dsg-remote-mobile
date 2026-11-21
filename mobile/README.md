@@ -187,24 +187,24 @@ glassmorphism, no webfonts, no icon sheet — only inline SVG.
   chips above it (name, size, upload percentage/error, 44 px remove hit area) and
   image thumbnails (or file pills for non-images) inside the user bubble, with a
   full-screen lightbox on tap — paths are never shown.
-- Spacing follows a 4 px rhythm with 18–22 px transcript gaps and generous empty
-  states. Every primary control (icon buttons, tabs, send/stop, sheet rows, jump pill,
-  approval buttons, PIN submit, per-message actions) reaches 44 px; secondary controls
-  get invisible hit-area expansion.
-- Below the composer pill sits one compact meta row laid out as a three-track grid:
-  status note (left) · context-window meter (exactly centred on the viewport) ·
-  Queue/Steer selector and model/effort chip (right). It is intentionally small
-  (10–10.5 px labels) so the header can stay title + status only; the note truncates
-  on the left, the chip ellipsizes on the right, and the row never scrolls
-  horizontally on 320–412 px phones. The header is the matching symmetric row: a
-  non-interactive spacer exactly one icon button wide balances the two-button right
-  cluster, so the title block and its status line are truly centred (measured
-  centre offset 0 px at 320/360/390/412 in both themes) while long titles ellipsize
-  between the icon buttons.
+- Spacing follows a 4 px rhythm with 14 px transcript gaps (down from 22) and generous empty
+  states. Every primary control (icon buttons, the Activity toggle, send/stop, sheet rows,
+  jump pill, approval buttons, PIN submit, per-message actions) reaches 44 px; secondary
+  controls get invisible hit-area expansion.
+- The header is one symmetric row — drawer · title/status · Activity toggle · new ·
+  overflow — with a non-interactive spacer exactly one icon button wide on the left, so the
+  title block and its status line are truly centred (measured centre offset 0 px at
+  320/360/390/412 in both themes) while long titles ellipsize between the icons.
+- Below the composer pill sits one compact meta row that only appears when it has something
+  to say: upload progress/failures, offline/reconnecting, archived, a running turn (with the
+  Queue/Steer selector and the context warning). When the session is simply Ready the row
+  collapses, so the transcript gets the space; the model/effort chip also stays in the
+  session menu.
 
 ### Accessibility and input
 
-- Icon buttons have `aria-label`s, tabs use `role="tab"` + `aria-selected`, sheets are
+- Icon buttons have `aria-label`s; the Activity view is a header toggle (`aria-pressed`,
+  `aria-controls`) and the two views are labelled regions; sheets are
   `role="dialog" aria-modal`, logs are live regions, focus is restored on sheet close,
   `:focus-visible` uses a 2 px ink ring, and links are external
   `rel="noopener noreferrer nofollow"`.
@@ -260,14 +260,22 @@ glassmorphism, no webfonts, no icon sheet — only inline SVG.
 - Sending is optimistic: a local user bubble is appended immediately and reconciled when
   `history`/`session.opened` arrives. Pending bubbles are deduped against durable `user`
   items by trimmed text; live assistant text survives transcript reloads.
-- History tool items and live `tool.start`/`tool.end` are deduped by `callId`. Tool
-  cards are **collapsed by default** (icon, tool name, status, duration, chevron); a tap
-  expands a monospace args preview and scroll-capped output with a smooth height/opacity
-  transition. Failures still auto-expand, and the expanded/collapsed state survives
-  re-renders and the tool's own `tool.end` refresh.
-- Assistant replies render as plain serif prose; a small **Copy** action copies the
-  message text, and tapping the prose reveals the message timestamp. User bubbles reveal
-  their timestamp on tap as well. Code blocks keep their language label and copy button.
+- History tool items and live `tool.start`/`tool.end` are deduped by `callId`. A turn's
+  tools are **folded into one quiet line** above its prose — `Used 21 Shell, Edit` when it
+  finished (or `+N` when more names exist, `· 1 failed` on failures), `Working · Shell`
+  plus the command on a second line while one runs, and `Thinking · 4s` / `Thought 12s`
+  when the turn only reasoned. Tapping the line reveals the reasoning markdown and the
+  per-tool cards; the cards themselves are collapsed by default (icon, tool name, status,
+  duration, chevron) and a tap expands a monospace args preview and scroll-capped output.
+  Failures still auto-expand, and every expanded/collapsed state survives re-renders and
+  the tool's own `tool.end` refresh.
+- Assistant replies render as plain serif prose (16 px / 1.45, down from 17.5 / 1.55);
+  **Copy** and the timestamp stay out of the transcript until the message is tapped. User
+  bubbles reveal their timestamp on tap as well. Code blocks keep their language label and
+  copy button.
+- Settled questions and approvals collapse to one summary line — `✓ Answered · Staging +1
+  more`, `✓ Approved · pwsh — npm run build` — and expand back to the full card on tap. A
+  card answered live stays open for that visit; one rebuilt from history starts folded.
 - Scroll is pinned to the bottom unless the user scrolls up; a "Jump to latest" /
   "New messages" pill appears. Switching to Activity and back preserves the transcript.
 - Empty states: no session, no messages, and a filtered-out activity feed each have
@@ -275,9 +283,11 @@ glassmorphism, no webfonts, no icon sheet — only inline SVG.
 
 ### Activity
 
-The tab shares the chat palette: compact All / Tools / Errors filter, a live indicator
+The view shares the chat palette: compact All / Tools / Errors filter, a live indicator
 (green while connected, muted while reconnecting), and a timeline of the active
-session's step boundaries, tool calls, approvals and errors. Tool, approval and error
+session's step boundaries, tool calls, approvals and errors. It is reached from the
+header's Activity toggle (a single icon button with an unseen-activity dot) rather than a
+second tab row; tapping it again returns to the chat. Tool, approval and error
 entries are collapsible with the same animated body used by chat tool cards; expanded
 state is stored per entry id and survives live re-renders while the view is open.
 
@@ -322,7 +332,7 @@ opened; a toast flags them immediately.
   Deduplication (tool.start + question.request twins) only merges items of the same
   session, and `appendMessage` has a defensive boundary that refuses a foreign approval or
   question. This prevents a card from the wrong session appearing inline.
-- The notice bar is a direct child of the six-row `.app` grid on row 3 (between the tabs
+- The notice bar is a direct child of the six-row `.app` grid on row 3 (between the header
   and the connection banner): full-width, safe-area margins, warning surface, first owner
   name and `(+N)` when more interactions are pending, with a 44 px **Open** action. It is
   re-rendered whenever approvals/questions arrive, resolve or a session opens, and removes
@@ -1215,6 +1225,21 @@ Run from a checkout of this plugin:
   - Light and dark question cards both verified, no horizontal overflow.
 - Question screenshots: light history/pending/draft/waiting/resolved, dark resolved/pending/
   skipped, request-only and resolved states, plus the Activity entry.
+- **Chat density pass** (same headless Chromium harness, after the reference chat was
+  reviewed): one quiet activity line per turn, settled cards folded, single header row and a
+  conditional composer meta row. `dev/composer-ui-check.mjs` (127 checks) and
+  `dev/question-ui-check.mjs` (62 checks) assert it, zero console errors:
+  - the live turn shows `Thinking · Ns` with the detail folded; a running tool takes the line
+    as `Working · pwsh` with `git status --short` on the quiet sub line; tool cards stay
+    folded until the line is tapped; the finished turn reads `Used 1 pwsh`, drops the sub
+    line and keeps the 812 ms duration on the card;
+  - **Copy** and the timestamp are hidden until the message body is tapped;
+  - a settled question card from history renders one summary line (`Answered`, `Staging +1
+    more`) with its body hidden; a card answered live stays open, folds on tap, reopens on a
+    second tap;
+  - the header is one row (drawer · title/status · Activity toggle · new · overflow) and the
+    Activity toggle round-trips both views without a tab row;
+  - the composer meta row is absent while idle and returns with Queue/Steer while a turn runs.
 - **Attachment pass** (same headless Chromium harness, against the mock upload endpoint with
   a 1 MB server limit and a 700 ms delay to make progress observable): **41 assertions, zero
   failures**, zero console errors and zero uncaught exceptions (only the deliberate `413`

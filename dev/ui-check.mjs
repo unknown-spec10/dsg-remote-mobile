@@ -288,7 +288,7 @@ try {
   }
 
   // --- Activity: the subagent catalog frame must not error ------------------
-  await evaluate("document.getElementById('tab-activity').click()")
+  await evaluate("document.getElementById('btn-activity').click()")
   await sleep(1500)
   const subagents = await evaluate(`(() => {
     const panel = document.getElementById('subagents-panel')
@@ -308,7 +308,7 @@ try {
     assert.equal(subagents.title, 'Subagents', 'a visible subagent panel must be titled')
     assert.equal(subagents.errors.length, 0, 'the live subagent catalog must not surface an error')
   }
-  await evaluate("document.getElementById('tab-chat').click()")
+  await evaluate("document.getElementById('btn-activity').click()")
 
   assert.deepEqual(consoleErrors, [], 'the SPA must not log console errors')
   console.log(`PASS phone UI check (projects=${sessions.projects.length}, commands=${commands.items.length}, screenshots=${OUT}, ${OUT_COMMANDS})`)

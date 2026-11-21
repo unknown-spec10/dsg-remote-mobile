@@ -477,60 +477,22 @@
   gap: 0;
   flex: none;
 }
-.tabs {
-  grid-row: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 2px calc(12px + var(--safe-r)) 10px calc(12px + var(--safe-l));
-}
 
-.tab {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-width: 106px;
-  height: 38px;
-  padding: 0 16px;
-  border-radius: var(--radius-pill);
-  font-size: 13px;
-  font-weight: 550;
-  color: var(--text-3);
-  letter-spacing: -0.005em;
-  transition: color var(--dur-1) var(--ease-out),
-    background var(--dur-2) var(--ease-out),
-    box-shadow var(--dur-2) var(--ease-out);
-}
-
-.tab::after {
-  /* invisible vertical hit-area extension */
-  content: "";
-  position: absolute;
-  inset: -4px 0;
-}
-
-.tab.is-active {
+/* The Activity view is a header toggle, not a second tab row. */
+.iconbtn.is-active {
+  background: var(--surface-2);
   color: var(--text);
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--border), 0 1px 2px rgba(0, 0, 0, 0.03);
 }
 
-.tab:active {
-  color: var(--text-2);
-}
-
-.tab-badge {
+.activity-badge {
   position: absolute;
-  top: 9px;
-  right: 12px;
-  width: 5px;
-  height: 5px;
+  top: 8px;
+  right: 9px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--ok);
-  box-shadow: 0 0 0 2px var(--surface);
+  box-shadow: 0 0 0 2px var(--bg);
 }
 
 /* Connection banner */
@@ -620,12 +582,12 @@
 .messages {
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 14px;
   width: 100%;
   min-height: 100%;
   max-width: 700px;
   margin: 0 auto;
-  padding: 10px calc(20px + var(--safe-r)) 22px calc(20px + var(--safe-l));
+  padding: 6px calc(20px + var(--safe-r)) 18px calc(20px + var(--safe-l));
 }
 
 .history-more {
@@ -947,75 +909,98 @@
   }
 }
 
-/* Reasoning (collapsible) */
-.reasoning {
-  margin: 0 0 12px;
-  border-left: 2px solid var(--border-strong);
-  padding-left: 13px;
-}
-
-.reasoning summary {
+/* ---------- Turn disclosure (one quiet line per turn) ------------------- */
+.turn-activity {
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 34px;
+  gap: 8px;
+  width: 100%;
+  margin: 0 0 5px;
+  padding: 1px 0;
+  text-align: left;
   font-family: var(--font-ui);
-  font-size: 10.5px;
-  font-weight: 500;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
+  font-size: 12px;
+  line-height: 1.35;
   color: var(--text-4);
-  list-style: none;
-  cursor: pointer;
 }
 
-/* A pulsing dot turns the static rail into a live "thinking" timeline step. */
-.reasoning-dot {
+.turn-activity[hidden] {
+  display: none;
+}
+
+.turn-dot {
   flex: none;
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background: var(--text-4);
 }
 
-.reasoning.is-active .reasoning-dot {
+.turn-activity.is-busy .turn-dot {
   background: var(--text-2);
-  animation: reasoning-pulse 1.4s ease-in-out infinite;
+  animation: turn-pulse 1.4s ease-in-out infinite;
 }
 
-.reasoning-title {
-  white-space: nowrap;
+.turn-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.turn-label {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.reasoning-title.is-shimmer {
-  color: transparent;
-  background: linear-gradient(
-      90deg,
-      var(--text-3) 0%,
-      var(--text-3) 40%,
-      var(--text-4) 50%,
-      var(--text-3) 60%,
-      var(--text-3) 100%
-    )
-    0 0 / 300% 100%;
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: reasoning-shimmer 2s ease-out infinite;
+.turn-activity.is-busy .turn-label {
+  color: var(--text-3);
 }
 
-@keyframes reasoning-shimmer {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: 0 0;
-  }
+.turn-activity.is-failed .turn-label {
+  color: var(--danger-ink);
 }
 
-@keyframes reasoning-pulse {
+.turn-sub {
+  margin-top: 1px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: var(--text-4);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.turn-chevron {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: inherit;
+  opacity: 0.55;
+  transition: transform var(--dur-2) var(--ease);
+}
+
+.turn-chevron .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.turn-activity[aria-expanded="true"] .turn-chevron,
+.card-summary[aria-expanded="true"] .turn-chevron {
+  transform: rotate(180deg);
+}
+
+.turn-detail {
+  margin: 0 0 10px;
+  padding-left: 13px;
+  border-left: 2px solid var(--border);
+}
+
+@keyframes turn-pulse {
   0%,
   100% {
     transform: scale(0.8);
@@ -1027,37 +1012,64 @@
   }
 }
 
-.reasoning summary::-webkit-details-marker {
-  display: none;
-}
-
-.reasoning summary::after {
-  content: "";
-  width: 12px;
-  height: 12px;
-  margin-left: 1px;
-  background: currentColor;
-  opacity: 0.7;
-  -webkit-mask: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
-    center / contain no-repeat;
-  mask: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
-    center / contain no-repeat;
-  transition: transform var(--dur-2) var(--ease);
-}
-
-.reasoning[open] summary::after {
-  transform: rotate(180deg);
-}
-
 .reasoning-body {
   padding: 2px 0 4px;
-  font-size: 13.5px;
-  line-height: 1.6;
+  font-size: 13px;
+  line-height: 1.55;
   color: var(--text-3);
 }
 
 .reasoning-body .md-p {
   margin: 0 0 0.5em;
+}
+
+/* ---------- Settled interaction cards (one collapsed line) --------------- */
+.card-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  text-align: left;
+  color: var(--text-2);
+}
+
+.card-summary-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.card-summary-sub {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--text-4);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-summary .question-outcome,
+.card-summary .approval-outcome {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.card-summary .question-outcome .icon,
+.card-summary .approval-outcome .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.question.is-resolved:not(.is-open) .card-body,
+.approval.is-resolved:not(.is-open) .card-body {
+  display: none;
 }
 
 /* Tool calls a turn runs are nested under its thinking block (desktop-style). */
@@ -1094,11 +1106,11 @@
 }
 
 .md-p {
-  margin: 0 0 0.74em;
+  margin: 0 0 0.62em;
 }
 
 .md-h {
-  margin: 1.08em 0 0.5em;
+  margin: 0.9em 0 0.42em;
   font-family: var(--font-serif);
   font-weight: 600;
   letter-spacing: -0.015em;
@@ -1107,15 +1119,15 @@
 }
 
 .md-h1 {
-  font-size: 1.34em;
+  font-size: 1.26em;
 }
 
 .md-h2 {
-  font-size: 1.2em;
+  font-size: 1.14em;
 }
 
 .md-h3 {
-  font-size: 1.07em;
+  font-size: 1.03em;
 }
 
 .md-h4,
@@ -1126,8 +1138,8 @@
 }
 
 .md-list {
-  margin: 0.4em 0 0.85em;
-  padding-left: 1.25em;
+  margin: 0.35em 0 0.7em;
+  padding-left: 1.2em;
 }
 
 .md-li {
@@ -1232,19 +1244,23 @@
   color: var(--text-3);
 }
 
-/* Assistant message footer: copy + tap-to-reveal timestamp */
+/* Assistant message footer: copy + tap-to-reveal timestamp. Hidden until the
+   message itself is tapped — a permanent action row per reply is clutter. */
 .msg-foot {
-  display: flex;
+  display: none;
   align-items: center;
   gap: 14px;
-  margin: 7px 0 0 -9px;
-  min-height: 36px;
+  margin: 5px 0 0 -9px;
+  min-height: 34px;
   transition: opacity var(--dur-2) var(--ease-out);
 }
 
+.msg.is-actions-shown .msg-foot {
+  display: flex;
+}
+
 .msg-assistant.is-streaming .msg-foot {
-  opacity: 0;
-  pointer-events: none;
+  display: none;
 }
 
 .msg-action {
@@ -1844,6 +1860,11 @@
   background: var(--surface-2);
   box-shadow: none;
   opacity: 0.9;
+  padding: 10px 14px;
+}
+
+.approval.is-resolved.is-open {
+  padding: 16px;
 }
 
 /* ---------- Question cards (ask_user_question) --------------------------- */
@@ -1865,6 +1886,11 @@
   border-color: var(--border);
   background: var(--surface-2);
   box-shadow: none;
+  padding: 10px 14px;
+}
+
+.question.is-resolved.is-open {
+  padding: 16px;
 }
 
 .question-head {

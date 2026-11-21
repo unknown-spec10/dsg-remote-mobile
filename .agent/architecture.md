@@ -102,8 +102,8 @@ Recent interaction layers, all client-side over existing frames:
 
 - **Streaming**: deltas accumulate in memory and paint on an animation frame; the markdown re-parse
   is throttled by measured render cost (capped at 500 ms) while the final answer renders
-  unthrottled. The reasoning block is a live timeline step (`Thinking · Ns` → `Thought for N
-  seconds`, shimmer/pulse, auto-fold) and running tool cards own a per-call elapsed timer.
+  unthrottled. A turn is one disclosure (`Thinking · Ns` → `Working · tool` + command → `Used N
+  tool`, folded detail) and running tool cards own a per-call elapsed timer.
 - **Composer**: one draft per session (memory only, cleared on send), paste/drop attachments, a
   failed or rejected prompt kept as a bubble with Retry/Discard, and branch-from-message sending
   `session.fork { atSeq }`.
