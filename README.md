@@ -33,7 +33,9 @@ the desktop-style project grouping, the chat surface and the Host command palett
 - **Real-time chat** — token streaming, markdown, syntax-highlighted code, stop and steer,
   slash-command autocomplete, camera/file attachments, and edit-in-composer.
 - **Sessions** — list, open, create (with an agent preset, a project and an optional working
-  directory), rename, fork, pin/unpin and archive/unarchive. The list is grouped by
+  directory), rename, fork, pin/unpin and archive/unarchive. The New session sheet is explicit:
+  project chips, an optional directory and a preset list whose rows only select, with a footer
+  **Start session** button as the single create action. The list is grouped by
   registered project workspace exactly like the desktop sidebar (collapsible project sections,
   an **Ungrouped** section, pinned rows first) and archived sessions are hidden behind an
   explicit **Show archived** control. A chat started from the phone joins the chosen project, so

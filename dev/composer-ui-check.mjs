@@ -872,11 +872,34 @@ try {
     input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`)
 
-  // --- New session: progress state and the opened session -------------------
+  // --- New session: explicit selection + the footer Start button ------------
   await evaluate("document.getElementById('btn-new').click()")
   await waitForExpression("!document.getElementById('sheet').hidden && document.querySelectorAll('#sheet-body .row').length > 0", 10000)
-  check('new session offers presets', true, true)
-  await evaluate("document.querySelector('#sheet-body .row').click()")
+  const newSheet = await evaluate(`({
+    presets: document.querySelectorAll('#sheet-body .row').length,
+    start: (document.querySelector('#sheet-foot .btn-block')?.textContent || '').trim(),
+    hint: (document.querySelector('#sheet-foot .sheet-cta-hint')?.textContent || '').trim(),
+    selected: document.querySelectorAll('#sheet-body .row.is-active').length,
+  })`)
+  check('new session offers presets', newSheet.presets > 0, true)
+  check('new session has a Start button', newSheet.start, 'Start session')
+  check('the default preset starts selected', newSheet.selected, 1)
+  check('the footer names the preset', /standard/i.test(newSheet.hint), true)
+
+  // Tapping a preset selects it; it must not create a session by itself.
+  await evaluate("document.querySelectorAll('#sheet-body .row')[1].click()")
+  const afterSelect = await evaluate(`({
+    selected: document.querySelectorAll('#sheet-body .row.is-active').length,
+    sheetOpen: !document.getElementById('sheet').hidden,
+    creating: /Creating session/.test(document.getElementById('session-title').textContent),
+    hint: (document.querySelector('#sheet-foot .sheet-cta-hint')?.textContent || '').trim(),
+  })`)
+  check('tapping a preset keeps the sheet open', afterSelect.sheetOpen, true)
+  check('tapping a preset does not start creation', afterSelect.creating, false)
+  check('exactly one preset is selected', afterSelect.selected, 1)
+  check('the footer follows the selected preset', afterSelect.hint !== newSheet.hint, true)
+
+  await evaluate("document.querySelector('#sheet-foot .btn-block').click()")
   await waitForExpression("document.getElementById('sheet').hidden && document.getElementById('session-title').textContent === 'New session'", 15000)
   const created = await evaluate(`({
     title: document.getElementById('session-title').textContent,

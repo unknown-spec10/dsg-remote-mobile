@@ -71,12 +71,21 @@ attach, rename, queue item/edit, diff, commands, command-input, plus dialogs (qu
 
 ## New session flow
 
-Tapping a preset keeps the sheet open in a **Creating session** state (spinner, chosen preset and
-cwd) instead of dropping back to chat. The server answers `sessions` plus `session.opened`; the
-opened frame closes the sheet and switches the transcript. A matching `requestId` on an error
-turns the sheet into a retry state immediately; after 25 s without confirmation it offers
-**Check sessions** and **Create another**. Leaving with **Back to chat** is safe — creation keeps
-running and the session opens when confirmed.
+The sheet collects three choices and then creates nothing until the footer **Start session**
+button is tapped: **Project** (single-select chips; a chosen project sends `workspaceId` and
+locks the directory to the project root), **Working directory** (free text + recent-cwd chips;
+only for the ungrouped case, and typing a project root re-selects that project), and
+**Agent preset** (tap selects, the deployment default starts selected and keeps its *Default*
+tag). Selecting a preset never creates a session — that tap used to be the only way to start,
+which is exactly what made the flow unclear. The footer CTA's caption names the preset and
+the project ("Standard · no project") and follows the selection live.
+
+Tapping **Start session** keeps the sheet open in a **Creating session** state (spinner,
+chosen preset and project) instead of dropping back to chat. The server answers `sessions`
+plus `session.opened`; the opened frame closes the sheet and switches the transcript. A
+matching `requestId` on an error turns the sheet into a retry state immediately; after 25 s
+without confirmation it offers **Check sessions** and **Create another**. Leaving with
+**Back to chat** is safe — creation keeps running and the session opens when confirmed.
 
 ## Commands sheet (v20)
 

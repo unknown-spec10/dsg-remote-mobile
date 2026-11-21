@@ -359,6 +359,8 @@ import {
     cwdRecents: [],
     /* Project chosen in the New session sheet (`null` = an ungrouped session). */
     projectDraft: null,
+    /* Agent preset selected in the New session sheet (created on Start). */
+    presetDraft: null,
     sessionQuery: '',
     sessionFilter: 'all',
     actionItem: null,
@@ -8072,6 +8074,9 @@ import {
     /* A sheet takes the user away from the composer; never leave the mic hot. */
     stopVoice({ quiet: true, commit: true });
     var wasOpen = !!S.sheet;
+    /* Every visit starts on the deployment's default preset; the sheet is
+       built once per frame refresh, so the choice must not reset there. */
+    if (kind === 'new-session') S.presetDraft = null;
     S.sheet = kind;
     if (!wasOpen) {
       S.sheetOpener = document.activeElement;
@@ -8822,20 +8827,30 @@ import {
     if (S.projectDraft && !projectForId(S.projectDraft)) S.projectDraft = null;
     var projectChips = null;
     var projectHint = null;
+    var dirHint = null;
 
     function paintProjectChoice() {
-      if (!projectChips) return;
-      Array.prototype.forEach.call(projectChips.children, function (chip) {
-        var id = chip.getAttribute('data-workspace-id') || '';
-        var chosen = id === (S.projectDraft || '');
-        chip.classList.toggle('is-active', chosen);
-        chip.setAttribute('aria-pressed', chosen ? 'true' : 'false');
-      });
+      if (projectChips) {
+        Array.prototype.forEach.call(projectChips.children, function (chip) {
+          var id = chip.getAttribute('data-workspace-id') || '';
+          var chosen = id === (S.projectDraft || '');
+          chip.classList.toggle('is-active', chosen);
+          chip.setAttribute('aria-pressed', chosen ? 'true' : 'false');
+        });
+      }
       if (projectHint) {
         projectHint.textContent = S.projectDraft
           ? 'The new chat joins this project and is grouped there on the desktop.'
           : 'No project: the new chat is ungrouped on the desktop.';
       }
+      if (dirHint) {
+        /* A chosen project owns the directory; the box only shows its root. */
+        dirHint.textContent = S.projectDraft
+          ? 'The project folder is used as the working directory.'
+          : 'Leave empty to use the Harness default directory.';
+      }
+      /* The footer caption names the preset and the project it will join. */
+      syncStartButton();
     }
 
     /** The directory box is the fallback, so a project root typed there counts. */
@@ -8938,12 +8953,11 @@ import {
       });
       body.appendChild(recentChips);
     }
-    body.appendChild(
-      el('p', {
-        class: 'sheet-note',
-        text: 'Leave empty to use the Harness default directory.'
-      })
-    );
+    dirHint = el('p', {
+      class: 'sheet-note',
+      text: 'Leave empty to use the Harness default directory.'
+    });
+    body.appendChild(dirHint);
 
     if (!S.presets) {
       body.appendChild(
@@ -8955,60 +8969,94 @@ import {
         )
       );
       requestPresets();
+      setSheetFoot(null);
       return;
     }
 
-    if (!S.presets.list.length) {
+    var presets = S.presets.list;
+    /* Nothing chosen (or the choice vanished): fall back to the Host default. */
+    if (!S.presetDraft || !presetLabel(S.presetDraft)) {
+      S.presetDraft = S.presets.current || (presets[0] ? presets[0].id : null);
+    }
+
+    var presetRows = [];
+
+    function paintPresetChoice() {
+      presetRows.forEach(function (entry) {
+        var chosen = entry.id === S.presetDraft;
+        entry.node.classList.toggle('is-active', chosen);
+        entry.node.setAttribute('aria-pressed', chosen ? 'true' : 'false');
+        if (entry.tag) entry.tag.hidden = chosen;
+        if (entry.check) entry.check.hidden = !chosen;
+      });
+      syncStartButton();
+    }
+
+    function selectPreset(presetId) {
+      if (S.presetDraft === presetId) return;
+      S.presetDraft = presetId;
+      paintPresetChoice();
+    }
+
+    body.appendChild(el('p', { class: 'sheet-section', text: 'Agent preset' }));
+    if (!presets.length) {
       body.appendChild(
         el('p', {
           class: 'sheet-note',
-          text: 'No presets were reported by the Harness. You can still start a session with the default preset.'
+          text: 'No presets were reported by the Harness; the default agent preset is used.'
         })
       );
-      body.appendChild(
-        row({
-          icon: 'plus',
-          accent: true,
-          title: 'Start session',
-          sub: 'Use the default agent preset',
-          onClick: function () {
-            createSession(null, S.cwdDraft, S.projectDraft);
-          }
-        })
-      );
-      return;
-    }
-
-    S.presets.list.forEach(function (preset) {
-      var isCurrent = preset.id === S.presets.current;
-      body.appendChild(
-        row({
+    } else {
+      presets.forEach(function (preset) {
+        var isCurrent = preset.id === S.presets.current;
+        var tag = isCurrent ? el('span', { class: 'row-tag', text: 'Default' }) : null;
+        var check = el('span', { class: 'row-check' }, icon('check'));
+        check.hidden = true;
+        var node = row({
           icon: 'sliders',
           title: preset.title || preset.id,
           sub: preset.description || '',
-          trailing: isCurrent
-            ? el(
-                'span',
-                { class: 'row-meta' },
-                el('span', { class: 'row-tag', text: 'Default' })
-              )
-            : null,
+          trailing: el('span', { class: 'row-meta' }, tag, check),
           onClick: function () {
-            createSession(preset.id, S.cwdDraft, S.projectDraft);
+            selectPreset(preset.id);
           }
+        });
+        node.setAttribute('aria-pressed', 'false');
+        presetRows.push({ id: preset.id, node: node, tag: tag, check: check });
+        body.appendChild(node);
+      });
+      body.appendChild(
+        el('p', {
+          class: 'sheet-note',
+          text: 'The preset controls planning, tool use and reporting style. You can change it later in the session menu.'
         })
       );
+    }
+
+    /* The footer holds the one unambiguous action. Tapping a preset only
+       selects it; creating a session is never a side effect of another tap. */
+    var startHint = el('p', { class: 'sheet-cta-hint' });
+    var startButton = el('button', {
+      class: 'btn btn-primary btn-block',
+      attrs: { type: 'button' },
+      text: 'Start session'
+    });
+    startButton.addEventListener('click', function () {
+      createSession(S.presetDraft, S.cwdDraft, S.projectDraft);
     });
 
-    body.appendChild(
-      el('p', {
-        class: 'sheet-note',
-        text: 'The preset controls planning, tool use and reporting style. You can change it later in the session menu.'
-      })
-    );
-    setSheetFoot(
-      el('span', { text: 'Presets come from DeepSeek Harness.' })
-    );
+    function syncStartButton() {
+      if (!startButton) return;
+      var preset = presetLabel(S.presetDraft) || 'Default preset';
+      var project = S.projectDraft
+        ? projectLabel(S.projectDraft) || 'project'
+        : 'no project';
+      startHint.textContent = preset + ' · ' + project;
+    }
+
+    setSheetFoot(el('div', { class: 'sheet-cta' }, startButton, startHint));
+    paintProjectChoice();
+    paintPresetChoice();
   }
 
   /** Durable transcript rows carry their Session event sequence in `seq:<n>`. */

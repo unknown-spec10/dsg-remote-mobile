@@ -546,6 +546,12 @@ drag-to-dismiss from the grabber.
   a query is present and hides sections with no match.
 - Rows show the running/idle dot, title, updated time + preset, a small pin marker, an
   **Archived** tag and the active check.
+- The New session sheet is explicit about what it will create: a **Project** chip row
+  (`No project` + one chip per project), a working-directory box/recent-cwd chips for the
+  ungrouped case, and an **Agent preset** list where tapping a row only *selects* it (the
+  deployment default starts selected and keeps its **Default** tag). Nothing is created
+  until the footer **Start session** button is tapped; its caption names the preset and the
+  project (`Plan · Think · Check · dsh-remote-mobile`).
 - The search box keeps the old instant local title/preset filter. Typing ≥3 characters also
   schedules a debounced (350 ms) `sessions.search`; `sessions.found` renders a **Messages**
   section with title + snippet (result rows already in the session list are skipped). When

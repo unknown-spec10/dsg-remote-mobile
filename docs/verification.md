@@ -100,9 +100,11 @@ mutate the Host, so they are not CI checks.
   bundled mock (pager, numbering, recommended badge/preselection, single-select custom encoding,
   per-question skip, batch validation with `aria-invalid` and live-region announcement, dismissal,
   plan-review intent, field growth). The mobile composer is covered by
-  `dev/composer-ui-check.mjs` with 50 assertions (upload retry, sticky follow, thinking timeline,
+  `dev/composer-ui-check.mjs` with 121 assertions (upload retry, sticky follow, thinking timeline,
   live tool timer, per-session drafts, branch fork, rejected-prompt retry, history paging,
-  paste/drop). Both drive Chrome without a Host.
+  paste/drop, plus the New session sheet: default preset selected, a preset tap only selects,
+  the footer **Start session** button creates, and its caption follows the choice). Both drive
+  Chrome without a Host.
 - Branch-from-message over the live Host: `dev/fork-live.mjs` creates a throwaway session, sends
   one tiny prompt, forks at the user message's `seq`, verifies the fork history stops at that
   boundary, archives both sessions and revokes its device.
