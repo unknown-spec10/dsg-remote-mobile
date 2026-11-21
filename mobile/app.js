@@ -19,6 +19,7 @@ import { awayHeadline, summarizeAway } from './lib/away.js?v=1';
 import { debugError, describeServerError, setDebugLogging } from './lib/errors.js?v=1';
 import { DECISION_GRACE_MS, decisionLockRequired } from './lib/lock.js?v=1';
 import { normalizeHistoryItem } from './model/history.js?v=1';
+import { groupTurns } from './model/turns.js?v=1';
 import {
   answerForQuestion,
   answerSummary,
@@ -2344,17 +2345,25 @@ import {
   }
 
   /**
-   * One quiet line per turn, like the reference chat client: the tool summary
-   * when the turn ran tools ("Used 21 Shell, Edit"), the live tool while one
-   * runs ("Working · Shell" + its command), or the thinking duration when the
-   * turn only reasoned. Expanding it reveals the reasoning text and the
-   * per-tool cards, so the answer itself keeps the screen.
+   * One quiet line per turn, thinking-first like the desktop client: the
+   * reasoning duration when the turn reasoned ("Thinking · 4s" / "Thought 12s"),
+   * with the tool work summarized on the dim sub line ("Used 21 Shell, Edit" or
+   * "Working · Shell — git status"). A tool-only turn promotes that summary to
+   * the label. Expanding the line reveals the reasoning text and the per-tool
+   * cards, so the transcript keeps only what matters and the answer keeps the
+   * screen.
    */
   function refreshTurnActivity(item) {
     if (!item || !item.turnEl) return;
     var stats = turnToolStats(item);
-    var running = stats.running;
-    var show = stats.count > 0 || !!item.reasoning;
+    var hasReasoning = !!item.reasoning;
+    var toolSummary =
+      'Used ' +
+      stats.count +
+      ' ' +
+      summarizeToolNames(stats.names) +
+      (stats.failed > 0 ? ' · ' + stats.failed + ' failed' : '');
+    var show = stats.count > 0 || hasReasoning;
     item.turnEl.hidden = !show;
     if (!show) {
       if (item.turnDetailEl) item.turnDetailEl.hidden = true;
@@ -2363,21 +2372,23 @@ import {
     var label = '';
     var sub = '';
     var busy = false;
-    if (running) {
-      busy = true;
-      label = 'Working · ' + (running.name || 'tool');
-      /* The command itself is more informative than the generic tool title. */
-      sub = String(running.argsPreview || running.title || '');
-    } else if (stats.count > 0) {
-      label =
-        'Used ' +
-        stats.count +
-        ' ' +
-        summarizeToolNames(stats.names) +
-        (stats.failed > 0 ? ' · ' + stats.failed + ' failed' : '');
-    } else {
+    if (hasReasoning) {
+      /* The thinking line stays the heading; tools are a detail of it. */
       label = reasoningLabel(item);
       busy = reasoningActive(item);
+      if (stats.running) {
+        var runningName = stats.running.name || 'tool';
+        var command = String(stats.running.argsPreview || stats.running.title || '');
+        sub = 'Working · ' + runningName + (command ? ' — ' + command : '');
+      } else if (stats.count > 0) {
+        sub = toolSummary;
+      }
+    } else if (stats.running) {
+      busy = true;
+      label = 'Working · ' + (stats.running.name || 'tool');
+      sub = String(stats.running.argsPreview || stats.running.title || '');
+    } else {
+      label = toolSummary;
     }
     if (item.turnLabelEl && item.turnLabelEl.textContent !== label) {
       item.turnLabelEl.textContent = label;
@@ -4114,32 +4125,45 @@ import {
       more.addEventListener('click', loadEarlierHistory);
       container.appendChild(more);
     }
-    var lastAssistant = null;
-    for (var i = 0; i < S.messages.length; i++) {
-      var message = S.messages[i];
-      /* Rebuild the same grouping the live path uses: tool rows belong to the
-         assistant message before them, inside its turn disclosure. */
-      if (message.kind === 'tool' && lastAssistant && lastAssistant.stepsEl) {
-        var toolNode = renderTool(message);
-        toolNode.__rmItem = message;
-        message.nestedUnder = lastAssistant;
-        lastAssistant.stepsEl.appendChild(toolNode);
-        refreshTurnActivity(lastAssistant);
+    /* DSH records tool events before the assistant prose row that closes the
+       turn, so grouping has to look in both directions — see model/turns.js. */
+    var blocks = groupTurns(S.messages);
+    for (var i = 0; i < blocks.length; i++) {
+      var block = blocks[i];
+      if (block.kind === 'item') {
+        var itemNode = renderItem(block.item);
+        /* Long-press/context-menu actions resolve the item from the DOM node, so
+           rows rebuilt from history need the same link appendMessage sets. */
+        itemNode.__rmItem = block.item;
+        container.appendChild(itemNode);
         continue;
       }
-      var node = renderItem(message);
-      /* Long-press/context-menu actions resolve the item from the DOM node, so
-         rows rebuilt from history need the same link appendMessage sets. */
-      node.__rmItem = message;
-      container.appendChild(node);
-      if (message.kind === 'assistant') lastAssistant = message;
-      else if (
-        message.kind === 'user' ||
-        message.kind === 'question' ||
-        message.kind === 'approval'
-      ) {
-        lastAssistant = null;
+      var host = block.assistant;
+      if (host === null) {
+        /* Tools whose prose row is outside the loaded page still fold into one
+           line instead of becoming a stack of cards. */
+        host = {
+          kind: 'assistant',
+          id: 'turn-' + (block.tools[0] ? block.tools[0].id : 'tools'),
+          sessionId: null,
+          text: '',
+          reasoning: '',
+          streaming: false,
+          synthetic: true,
+          ts: block.tools.length ? block.tools[block.tools.length - 1].ts : 0
+        };
       }
+      var turnNode = renderAssistant(host);
+      turnNode.__rmItem = host;
+      container.appendChild(turnNode);
+      for (var t = 0; t < block.tools.length; t += 1) {
+        var tool = block.tools[t];
+        var toolNode = renderTool(tool);
+        toolNode.__rmItem = tool;
+        tool.nestedUnder = host;
+        host.stepsEl.appendChild(toolNode);
+      }
+      refreshTurnActivity(host);
     }
     renderTypingNode();
     updateJump();
@@ -4432,12 +4456,16 @@ import {
     );
     var detail = el('div', { class: 'turn-detail' });
     detail.hidden = !item.turnOpen;
-    var reasonBody = el('div', { class: 'reasoning-body' });
-    if (item.reasoning) reasonBody.appendChild(renderMarkdown(item.reasoning));
+    var reasonBody = null;
+    if (item.reasoning || item.streaming) {
+      reasonBody = el('div', { class: 'reasoning-body' });
+      if (item.reasoning) reasonBody.appendChild(renderMarkdown(item.reasoning));
+    }
     /* Tool calls for this turn are appended here; they sit beside the
        reasoning body because streaming replaces that body. */
     var stepsEl = el('div', { class: 'turn-steps' });
-    detail.append(reasonBody, stepsEl);
+    if (reasonBody) detail.append(reasonBody, stepsEl);
+    else detail.appendChild(stepsEl);
     activity.addEventListener('click', function () {
       item.turnOpen = !item.turnOpen;
       detail.hidden = !item.turnOpen;
@@ -4445,48 +4473,55 @@ import {
     });
     wrap.append(activity, detail);
 
-    var md = el('div', { class: 'md' });
-    if (item.text) {
-      md.appendChild(renderMarkdown(item.text, { cursor: !!item.streaming }));
-    } else if (item.streaming) {
-      md.appendChild(el('p', { class: 'md-p' }, cursorNode()));
-    }
-    wrap.appendChild(md);
-
-    /* Per-message actions stay out of the way until the message is tapped:
-       a quiet footer on every reply is most of the transcript's clutter. */
-    var foot = el('div', { class: 'msg-foot' });
-    var copy = el('button', {
-      class: 'msg-action',
-      attrs: { type: 'button', 'aria-label': 'Copy message' }
-    });
-    copy.append(icon('copy'), el('span', { text: 'Copy' }));
-    copy.addEventListener('click', function () {
-      copyText(item.text || '', copy, 'Copy');
-    });
-    foot.appendChild(copy);
-    var timeText = fmtMsgTime(item.ts);
-    if (timeText) {
-      foot.appendChild(
-        el('time', {
-          class: 'msg-time',
-          attrs: { datetime: isoTime(item.ts) },
-          text: timeText
-        })
-      );
-    }
-    wrap.appendChild(foot);
-
-    md.addEventListener('click', function (event) {
-      var target = event.target;
-      if (target && target.closest && target.closest('a, button')) return;
-      item.showActions = !item.showActions;
-      wrap.classList.toggle('is-actions-shown', !!item.showActions);
-      if (timeText && item.showActions) {
-        item.showTs = true;
-        wrap.classList.add('is-time-shown');
+    /* A tool-only turn (history whose prose row is outside the page) has no
+       body of its own, so it renders just the folded activity line. */
+    var hasProse = !!item.text || !!item.streaming;
+    var md = null;
+    var timeText = '';
+    if (hasProse) {
+      md = el('div', { class: 'md' });
+      if (item.text) {
+        md.appendChild(renderMarkdown(item.text, { cursor: !!item.streaming }));
+      } else {
+        md.appendChild(el('p', { class: 'md-p' }, cursorNode()));
       }
-    });
+      wrap.appendChild(md);
+
+      /* Per-message actions stay out of the way until the message is tapped:
+         a quiet footer on every reply is most of the transcript's clutter. */
+      var foot = el('div', { class: 'msg-foot' });
+      var copy = el('button', {
+        class: 'msg-action',
+        attrs: { type: 'button', 'aria-label': 'Copy message' }
+      });
+      copy.append(icon('copy'), el('span', { text: 'Copy' }));
+      copy.addEventListener('click', function () {
+        copyText(item.text || '', copy, 'Copy');
+      });
+      foot.appendChild(copy);
+      timeText = fmtMsgTime(item.ts);
+      if (timeText) {
+        foot.appendChild(
+          el('time', {
+            class: 'msg-time',
+            attrs: { datetime: isoTime(item.ts) },
+            text: timeText
+          })
+        );
+      }
+      wrap.appendChild(foot);
+
+      md.addEventListener('click', function (event) {
+        var target = event.target;
+        if (target && target.closest && target.closest('a, button')) return;
+        item.showActions = !item.showActions;
+        wrap.classList.toggle('is-actions-shown', !!item.showActions);
+        if (timeText && item.showActions) {
+          item.showTs = true;
+          wrap.classList.add('is-time-shown');
+        }
+      });
+    }
 
     item.node = wrap;
     item.mdEl = md;

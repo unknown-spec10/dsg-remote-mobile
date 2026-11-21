@@ -21,6 +21,7 @@ const modulePaths = [
   'lib/format.js',
   'model/question.js',
   'model/history.js',
+  'model/turns.js',
 ]
 const moduleSources = modulePaths.map((name) => readFileSync(new URL(name, new URL('../mobile/', import.meta.url)), 'utf8'))
 const allSource = [appSource, ...moduleSources].join('\n')
@@ -160,6 +161,7 @@ const imports = [
   './lib/format.js',
   './model/question.js',
   './model/history.js',
+  './model/turns.js',
 ]
 for (const spec of imports) {
   assert.ok(appSource.includes(`'${spec}?v=${jsVersion}'`), `app.js must import ${spec} with ?v=${jsVersion}`)

@@ -60,6 +60,7 @@ const STATIC_FILES = new Map([
   ['/lib/format.js', { file: 'lib/format.js', type: 'text/javascript; charset=utf-8' }],
   ['/model/question.js', { file: 'model/question.js', type: 'text/javascript; charset=utf-8' }],
   ['/model/history.js', { file: 'model/history.js', type: 'text/javascript; charset=utf-8' }],
+  ['/model/turns.js', { file: 'model/turns.js', type: 'text/javascript; charset=utf-8' }],
   ['/styles/tokens.css', { file: 'styles/tokens.css', type: 'text/css; charset=utf-8' }],
   ['/styles/base.css', { file: 'styles/base.css', type: 'text/css; charset=utf-8' }],
   ['/styles/components.css', { file: 'styles/components.css', type: 'text/css; charset=utf-8' }],

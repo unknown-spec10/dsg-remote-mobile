@@ -15,7 +15,7 @@ icons.
 | `styles/*.css` | Four cascade-ordered stylesheets: tokens, base, components, overrides (light/dark, safe-area and reduced-motion aware). | yes |
 | `app.js` | ES module composition root: transport, state, screens, safe markdown renderer, syntax highlighter, PWA/voice/notifications/share features. Imports `lib/*` and `model/*`. | yes |
 | `lib/constants.js`, `lib/errors.js`, `lib/format.js` | Pure SPA helpers: tuning constants, error taxonomy/debug hook, formatting. | yes |
-| `model/question.js`, `model/history.js` | Pure wire models: question drafts/answer encoding, durable history rows. | yes |
+| `model/question.js`, `model/history.js`, `model/turns.js` | Pure wire models: question drafts/answer encoding, durable history rows, transcript turn grouping (tools fold into their assistant row in either recording order). | yes |
 | `../protocol.js` | Shared wire limits and frame catalog (served as `/protocol.js`; also imported by the Host and the mock). | yes |
 | `manifest.webmanifest` | Installable PWA metadata, maskable icons and the Android Web Share Target. | yes |
 | `sw.js` | Versioned (`v27`) shell service worker: navigation fallback, prefetched shell, stale-while-revalidate static assets; never caches `/api/*`, `/ws`, `/remote-mobile/*` or `/share-target`. | yes |
@@ -261,14 +261,21 @@ glassmorphism, no webfonts, no icon sheet — only inline SVG.
   `history`/`session.opened` arrives. Pending bubbles are deduped against durable `user`
   items by trimmed text; live assistant text survives transcript reloads.
 - History tool items and live `tool.start`/`tool.end` are deduped by `callId`. A turn's
-  tools are **folded into one quiet line** above its prose — `Used 21 Shell, Edit` when it
-  finished (or `+N` when more names exist, `· 1 failed` on failures), `Working · Shell`
-  plus the command on a second line while one runs, and `Thinking · 4s` / `Thought 12s`
-  when the turn only reasoned. Tapping the line reveals the reasoning markdown and the
-  per-tool cards; the cards themselves are collapsed by default (icon, tool name, status,
-  duration, chevron) and a tap expands a monospace args preview and scroll-capped output.
-  Failures still auto-expand, and every expanded/collapsed state survives re-renders and
-  the tool's own `tool.end` refresh.
+  tools are **folded into one quiet line**, thinking-first like the desktop client: the
+  heading is the reasoning duration (`Thinking · 4s` while it streams, `Thought 12s` once it
+  settled) and the tool work is the dim sub line (`Used 21 Shell, Edit`, or `Working · Shell
+  — git status` while one runs). A tool-only turn promotes that summary to the heading.
+  Tapping the line reveals the reasoning markdown and the per-tool cards; the cards
+  themselves are collapsed by default (icon, tool name, status, duration, chevron) and a
+  tap expands a monospace args preview and scroll-capped output. Failures still
+  auto-expand, and every expanded/collapsed state survives re-renders and the tool's own
+  `tool.end` refresh.
+- **Tools fold into their turn in either recording order.** DSH writes `tool/start`/`tool/end`
+  as they happen and the assistant prose row only when the turn's text is known, so durable
+  history arrives as `[tools…, assistant]` while a live stream produces `[assistant,
+  tools…]`. `model/turns.js` (`groupTurns`) joins both shapes; tools whose prose row is
+  outside the loaded page fold into an assistant-less turn line instead of rendering as a
+  stack of top-level cards (the regression behind the durable-order dispatch).
 - Assistant replies render as plain serif prose (16 px / 1.45, down from 17.5 / 1.55);
   **Copy** and the timestamp stay out of the transcript until the message is tapped. User
   bubbles reveal their timestamp on tap as well. Code blocks keep their language label and

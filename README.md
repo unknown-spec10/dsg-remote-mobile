@@ -32,9 +32,9 @@ the desktop-style project grouping, the chat surface and the Host command palett
 
 - **Real-time chat** — token streaming, markdown, syntax-highlighted code, stop and steer,
   slash-command autocomplete, camera/file attachments, and edit-in-composer. A turn's tool
-  work folds into one quiet line (`Used 21 Shell, Edit`) that expands to the reasoning and the
-  per-tool cards, settled questions/approvals collapse to a summary line, and the header is a
-  single row with an Activity toggle.
+  work folds into one thinking-first line (`Thought 12s` with `Used 21 Shell, Edit` beneath)
+  that expands to the reasoning and the per-tool cards, settled questions/approvals collapse
+  to a summary line, and the header is a single row with an Activity toggle.
 - **Sessions** — list, open, create (with an agent preset, a project and an optional working
   directory), rename, fork, pin/unpin and archive/unarchive. The New session sheet is explicit:
   project chips, an optional directory and a preset list whose rows only select, with a footer

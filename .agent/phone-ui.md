@@ -98,14 +98,22 @@ without confirmation it offers **Check sessions** and **Create another**. Leavin
 
 ## Chat, approvals, questions
 
-- **One quiet line per turn.** Each assistant message owns a `.turn-activity` disclosure:
-  `Used 21 Shell, Edit` when it finished (first-seen tool names, capped at four with `+N`,
-  `· N failed` when any failed), `Working · Shell` plus the command on a `.turn-sub` line
-  while a tool runs, and `Thinking · 4s` / `Thought 12s` when the turn only reasoned.
-  Tapping it opens `.turn-detail`, which holds the reasoning markdown (`.reasoning-body`)
-  and the per-tool cards (`.turn-steps`); the label updates live from `turnToolStats()`.
-  The old `<details class="reasoning">` block and its rail are gone — expanding the turn is
-  the single way to inspect it.
+- **One quiet line per turn, thinking-first.** Each assistant message owns a
+  `.turn-activity` disclosure. The heading is the reasoning line (`Thinking · 4s` while it
+  streams, `Thought 12s` once settled); the tool work sits on the dim `.turn-sub` line
+  (`Used 21 Shell, Edit` — first-seen names, capped at four with `+N`, `· N failed` on
+  failures — or `Working · Shell — git status` while one runs). A turn with tools but no
+  reasoning promotes the summary to the heading. Tapping it opens `.turn-detail`, which
+  holds the reasoning markdown (`.reasoning-body`) and the per-tool cards
+  (`.turn-steps`); the label updates live from `turnToolStats()`. The old `<details
+  class="reasoning">` block and its rail are gone — expanding the turn is the single way to
+  inspect it.
+- **Grouping runs in both directions.** `model/turns.js` (`groupTurns`) is applied by
+  `renderTranscript`: DSH records tool events before the assistant row that closes a turn,
+  so tools are joined to the assistant row that follows them (or the one they follow, for a
+  live stream). Tool runs with no assistant row in the loaded page render as an
+  assistant-less turn line. Do not reintroduce the naive "look back for the last assistant"
+  walk — that is what rendered a stack of cards for durable history.
 - **Settled cards fold.** A resolved question/approval renders a `.card-summary` button
   (`✓ Answered · Staging +1 more`, `✓ Approved · pwsh — npm run build`) and hides the
   original card markup in `.card-body`; tapping toggles `.is-open`. A card answered live

@@ -61,15 +61,28 @@ Short rationale for choices that are easy to "clean up" incorrectly.
   `workspaceId` (older clients, typed paths), and `session.attach` repairs sessions that were
   already created without one. Attach stays navigation-only and the Host validates that the
   session's own cwd resolves to the project root.
-- **The transcript is density-first** (after a reference-chat review): one folded
-  `Used N Tool, Tool` line per turn instead of a thinking rail per turn plus one card per
-  tool call; settled questions/approvals fold to a one-line summary; per-message Copy is
+- **The transcript is density-first** (after a reference-chat review): one folded,
+  thinking-first line per turn instead of a thinking rail per turn plus one card per tool
+  call; settled questions/approvals fold to a one-line summary; per-message Copy is
   reveal-on-tap; the header is a single row with an Activity toggle instead of a second tab
   row; the composer meta row only appears when it has something to say. The serif prose is
   kept (it is the product's character) but smaller/tighter (16 px / 1.45). Rationale: a
   20-tool turn used to occupy more than one screen and pushed the answer away, and answered
   cards stayed full-size forever. Activity remains the exhaustive detail view, so folding
   loses nothing.
+- **Turn grouping must not assume "assistant row first".** DSH persists `tool/start`/`tool/end`
+  events as they happen and writes the assistant prose row when the turn's text is known, so
+  durable history is `[tools…, assistant]`. The first attempt grouped tools back to the
+  previous assistant row, which silently turned every reloaded tool into a top-level card —
+  the exact thing the redesign was meant to remove, and invisible in the mock because it
+  wrote the assistant row first. Grouping now looks in both directions (`model/turns.js`,
+  unit-tested) and the mock seeds a tools-first turn so the DOM suite covers the durable order.
+- **A new SPA module needs three registrations, not one.** `app.js` import (with `?v=1`),
+  the service-worker precache, and `server.js`'s static allowlist (`mock-server.js` too for the
+  dev harness). Missing the last one 404s the import and leaves the live page stuck on the boot
+  screen while every deterministic check still passes — that is how `model/turns.js` shipped
+  broken for a few minutes. `dev/static-check.mjs` now derives the module list from `app.js`'s
+  own imports and fetches each one, so a forgotten route fails the suite instead of the phone.
 - **Archived sessions are hidden by default**, matching the desktop default filter; an explicit
   **Show archived (N)** control is the escape hatch. The old always-visible collapsed footer group
   was removed after user feedback.

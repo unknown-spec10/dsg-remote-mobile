@@ -154,6 +154,28 @@ try {
   await waitForExpression("document.getElementById('composer-input') && document.getElementById('pairing').hidden")
   await sleep(600)
 
+  // --- Durable history folds a turn's tools into its assistant row ----------
+  // The Host records tool rows before the assistant row that closes the turn;
+  // they must not render as a stack of top-level cards.
+  const foldedHistory = await evaluate(`(() => {
+    const topLevel = document.querySelectorAll('#messages > .tool').length;
+    const cards = [...document.querySelectorAll('.msg-assistant .tool')];
+    const host = cards.length ? cards[cards.length - 1].closest('.msg-assistant') : null;
+    const label = host ? host.querySelector('.turn-label') : null;
+    return {
+      topLevel,
+      folded: !!host,
+      label: label ? label.textContent : '',
+      detailHidden: host ? host.querySelector('.turn-detail').hidden : null,
+      hostKind: host && host.__rmItem ? host.__rmItem.kind : null,
+    };
+  })()`)
+  check('no tool card renders at the top level', foldedHistory.topLevel, 0)
+  check('tools-first history folds into one turn', foldedHistory.folded, true)
+  check('the folded turn counts its tools', foldedHistory.label, 'Used 3 pwsh, read')
+  check('the folded turn starts collapsed', foldedHistory.detailHidden, true)
+  check('the fold belongs to the closing assistant row', foldedHistory.hostKind, 'assistant')
+
   // --- Context usage is a ring around the header menu button ----------------
   await waitForExpression("document.getElementById('menu-ring')?.classList.contains('is-visible')", 15000)
   const contextUi = await evaluate(`(() => {
@@ -481,7 +503,7 @@ try {
   await shot('turn-thinking.png')
 
   await waitForExpression(
-    "(() => { const cards = [...document.querySelectorAll('.msg-assistant .tool')]; const card = cards[cards.length - 1]; return (card?.closest('.msg-assistant').querySelector('.turn-label')?.textContent || '').startsWith('Working · '); })()",
+    "(() => { const cards = [...document.querySelectorAll('.msg-assistant .tool')]; const card = cards[cards.length - 1]; const msg = card?.closest('.msg-assistant'); return /Working · .* — git status/.test(msg?.querySelector('.turn-sub')?.textContent || ''); })()",
     20000
   )
   const working = await evaluate(`(() => {
@@ -495,8 +517,8 @@ try {
       cardsVisible: [...msg.querySelectorAll('.tool')].some((card) => card.getClientRects().length > 0),
     };
   })()`)
-  check('a running tool owns the activity line', working.label, 'Working · pwsh')
-  check('the running command sits on the quiet sub line', /git status/.test(working.sub || ''), true)
+  check('the heading stays the thinking line', /^(Thinking · \d+s|Thought \d+s)$/.test(working.label || ''), true)
+  check('the running command sits on the quiet sub line', /^Working · pwsh — git status --short$/.test(working.sub || ''), true)
   check('the sub line is visible while a tool runs', working.subHidden, false)
   check('running tool shows an elapsed timer', /^\d+s$/.test(working.elapsed || ''), true)
   check('tool cards stay folded while the answer streams', working.cardsVisible, false)
@@ -525,7 +547,7 @@ try {
   await shot('turn-tool-open.png')
 
   await waitForExpression(
-    "(() => { const cards = [...document.querySelectorAll('.msg-assistant .tool')]; const card = cards[cards.length - 1]; return (card?.closest('.msg-assistant').querySelector('.turn-label')?.textContent || '').startsWith('Used 1 '); })()",
+    "(() => { const cards = [...document.querySelectorAll('.msg-assistant .tool')]; const card = cards[cards.length - 1]; const msg = card?.closest('.msg-assistant'); return /^Used 1 pwsh$/.test(msg?.querySelector('.turn-sub')?.textContent || ''); })()",
     20000
   )
   const turnDone = await evaluate(`(() => {
@@ -534,14 +556,14 @@ try {
     const card = [...msg.querySelectorAll('.tool')].pop();
     return {
       label: msg.querySelector('.turn-label')?.textContent,
-      subHidden: msg.querySelector('.turn-sub')?.hidden,
+      sub: msg.querySelector('.turn-sub')?.textContent,
       busy: msg.querySelector('.turn-activity')?.classList.contains('is-busy'),
       duration: card ? card.querySelector('.tool-dur')?.textContent : null,
       elapsedGone: card ? !card.querySelector('[data-tool-elapsed]') : null,
     };
   })()`)
-  check('the finished turn reports its tool count', /^Used 1 pwsh$/.test(turnDone.label || ''), true)
-  check('the finished turn drops the command line', turnDone.subHidden, true)
+  check('the finished turn keeps the thinking heading', /^Thought \d+s$/.test(turnDone.label || ''), true)
+  check('the finished turn summarizes its tools on the sub line', /^Used 1 pwsh$/.test(turnDone.sub || ''), true)
   check('the finished turn is no longer busy', turnDone.busy, false)
   check('finished tool shows its duration', turnDone.duration, '812ms')
   check('tool timer stops when the call ends', turnDone.elapsedGone, true)
@@ -590,6 +612,7 @@ try {
     `document.getElementById('session-title').textContent === ${JSON.stringify(otherTitle)}`,
     15000
   )
+  await waitForExpression("document.getElementById('composer-input').value === ''", 5000)
   const cleared = await evaluate("document.getElementById('composer-input').value")
   check('switching sessions clears the composer', cleared, '')
   await evaluate(`(() => {
@@ -609,6 +632,10 @@ try {
     `document.getElementById('session-title').textContent === ${JSON.stringify(firstTitle)}`,
     15000
   )
+  await waitForExpression(
+    "document.getElementById('composer-input').value === 'draft for the first session'",
+    5000
+  )
   const restored = await evaluate("document.getElementById('composer-input').value")
   check('switching back restores the first draft', restored, 'draft for the first session')
   await evaluate("document.getElementById('btn-sessions').click()")
@@ -622,6 +649,10 @@ try {
   await waitForExpression(
     `document.getElementById('session-title').textContent === ${JSON.stringify(otherTitle)}`,
     15000
+  )
+  await waitForExpression(
+    "document.getElementById('composer-input').value === 'draft for the second session'",
+    5000
   )
   const restoredOther = await evaluate("document.getElementById('composer-input').value")
   check('the second draft is still its own', restoredOther, 'draft for the second session')

@@ -100,14 +100,21 @@ mutate the Host, so they are not CI checks.
   bundled mock (pager, numbering, recommended badge/preselection, single-select custom encoding,
   per-question skip, batch validation with `aria-invalid` and live-region announcement, dismissal,
   plan-review intent, field growth). The mobile composer is covered by
-  `dev/composer-ui-check.mjs` with 127 assertions (upload retry, sticky follow, turn
-  disclosure: `Thinking · Ns` → `Working · tool` + command → `Used N tool`, folded detail,
-  reveal-on-tap Copy, live tool timer, per-session drafts, branch fork, rejected-prompt
-  retry, history paging, paste/drop, plus the New session sheet: default preset selected, a
-  preset tap only selects, the footer **Start session** button creates, and its caption
-  follows the choice). Both drive Chrome without a Host. The settled-card fold (summary line,
-  open-on-answer, fold/reopen, history cards start folded) adds a further 9 checks to
-  `dev/question-ui-check.mjs` (62 total).
+  `dev/composer-ui-check.mjs` with 132 assertions (upload retry, sticky follow, turn
+  disclosure: `Thinking · Ns` / `Thought Ns` heading with the tool summary on the sub line
+  (`Working · tool — cmd` → `Used 1 tool`), folded detail, reveal-on-tap Copy, live tool
+  timer, per-session drafts, branch fork, rejected-prompt retry, history paging, paste/drop,
+  the New session sheet, and the durable-order fixture: tools recorded before their assistant
+  row must fold into that row with no top-level `.tool` cards). Both drive Chrome without a
+  Host. The settled-card fold (summary line, open-on-answer, fold/reopen, history cards start
+  folded) adds a further 9 checks to `dev/question-ui-check.mjs` (62 total), and
+  `dev/unit/turns.test.mjs` pins the grouping in both recording orders (7 cases).
+- Durable-order fix over the live protocol (regression found on a real session): the Host
+  returns `[tools…, assistant]` for a loaded page, so the first grouping pass rendered every
+  tool as a top-level card. After the two-directional grouping, a headless probe against the
+  running plugin opened the real session and found **0 top-level tool cards**, 51 cards all
+  inside `.turn-detail`, and one folded line (`Used 51 edit, pwsh, read, write +2`).
+  `dev/composer-ui-check.mjs` now seeds and asserts the same shape without a Host.
 - Branch-from-message over the live Host: `dev/fork-live.mjs` creates a throwaway session, sends
   one tiny prompt, forks at the user message's `seq`, verifies the fork history stops at that
   boundary, archives both sessions and revokes its device.

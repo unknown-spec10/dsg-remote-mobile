@@ -79,6 +79,7 @@ const STATIC_FILES = {
   '/lib/format.js': 'lib/format.js',
   '/model/question.js': 'model/question.js',
   '/model/history.js': 'model/history.js',
+  '/model/turns.js': 'model/turns.js',
   '/styles/tokens.css': 'styles/tokens.css',
   '/styles/base.css': 'styles/base.css',
   '/styles/components.css': 'styles/components.css',
@@ -458,6 +459,60 @@ function seed() {
         'Want me to run the checks now?'
       ].join('\n'),
       ts: now - 5 * 60 * 1000
+    },
+    {
+      id: 'seq:3u',
+      kind: 'user',
+      text: 'Run the checks before I tag the release.',
+      ts: now - 4 * 60 * 1000
+    },
+    /* The Host records tool rows before the assistant message that closes the
+       turn; this fixture keeps that ordering so the transcript must still fold
+       the three calls into one turn (regression: they rendered as three cards). */
+    {
+      id: 'tool:2',
+      kind: 'tool',
+      callId: 'call-history-2',
+      name: 'pwsh',
+      title: 'Run command',
+      argsPreview: 'node dev/release-check.mjs',
+      ok: true,
+      output: 'PASS release packaging check',
+      diff: null,
+      durationMs: 1200,
+      ts: now - 3.5 * 60 * 1000
+    },
+    {
+      id: 'tool:3',
+      kind: 'tool',
+      callId: 'call-history-3',
+      name: 'pwsh',
+      title: 'Run command',
+      argsPreview: 'node dev/protocol-check.mjs',
+      ok: true,
+      output: 'PASS protocol parity',
+      diff: null,
+      durationMs: 800,
+      ts: now - 3 * 60 * 1000
+    },
+    {
+      id: 'tool:4',
+      kind: 'tool',
+      callId: 'call-history-4',
+      name: 'read',
+      title: 'Read file',
+      argsPreview: 'docs/verification.md',
+      ok: true,
+      output: 'verification log…',
+      diff: null,
+      durationMs: 60,
+      ts: now - 2.7 * 60 * 1000
+    },
+    {
+      id: 'seq:3r',
+      kind: 'assistant',
+      text: 'All three checks pass — the release checklist is clear to tag.',
+      ts: now - 2.5 * 60 * 1000
     }
   ]);
 

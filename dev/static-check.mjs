@@ -5,6 +5,7 @@
 // install surface is a defect.
 import assert from 'node:assert/strict'
 import { request as httpRequest } from 'node:http'
+import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { RemoteMobileServer } from '../server.js'
 
@@ -107,16 +108,16 @@ try {
   const pngCompressed = await rawGet('/icons/icon-192.png', { 'accept-encoding': 'gzip' })
   assert.equal(pngCompressed.headers['content-encoding'], undefined, 'PNG must not be gzipped')
 
-  for (const modulePath of [
-    '/protocol.js',
-    '/lib/constants.js',
-    '/lib/errors.js',
-    '/lib/away.js',
-    '/lib/lock.js',
-    '/lib/format.js',
-    '/model/question.js',
-    '/model/history.js',
-  ]) {
+  // Every module the SPA imports must be served. Derive the list from app.js so a
+  // new lib/model file cannot be forgotten in server.js's static allowlist (that
+  // omission breaks the whole page: the import 404s and boot never finishes).
+  const appSource = readFileSync(new URL('../mobile/app.js', import.meta.url), 'utf8')
+  const importedModules = [...new Set(
+    [...appSource.matchAll(/from '\.\/((?:lib|model)\/[a-z0-9-]+\.js)(?:\?v=\d+)?'/g)]
+      .map((match) => '/' + match[1]),
+  )].sort()
+  assert.ok(importedModules.length >= 8, 'app.js imports fewer lib/model modules than expected')
+  for (const modulePath of ['/protocol.js', ...importedModules]) {
     const moduleFile = await fetchOk(modulePath, /javascript/)
     assert.ok(moduleFile.body.length > 100, `${modulePath} is unexpectedly small`)
     assert.match(moduleFile.body, /\bexport\b/, `${modulePath} is not an ES module`)

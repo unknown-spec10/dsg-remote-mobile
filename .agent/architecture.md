@@ -102,8 +102,10 @@ Recent interaction layers, all client-side over existing frames:
 
 - **Streaming**: deltas accumulate in memory and paint on an animation frame; the markdown re-parse
   is throttled by measured render cost (capped at 500 ms) while the final answer renders
-  unthrottled. A turn is one disclosure (`Thinking · Ns` → `Working · tool` + command → `Used N
-  tool`, folded detail) and running tool cards own a per-call elapsed timer.
+  unthrottled. A turn is one thinking-first disclosure (`Thinking · Ns` / `Thought Ns` with the
+  tool summary on the sub line, folded detail) and running tool cards own a per-call elapsed
+  timer. `mobile/model/turns.js` groups rows into turns, because durable history records tools
+  before the assistant row that closes them while a live stream records them after.
 - **Composer**: one draft per session (memory only, cleared on send), paste/drop attachments, a
   failed or rejected prompt kept as a bubble with Retry/Discard, and branch-from-message sending
   `session.fork { atSeq }`.
