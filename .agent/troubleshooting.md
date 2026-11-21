@@ -78,6 +78,12 @@ Every async handler must rebuild with `buildSheet()` (clears the body). `openCom
 - Grouping needs the Host to send `workspaces` + session `workspaceId` (v20 frames). Sessions
   created in an unregistered directory are **Ungrouped**, by design (same as desktop). If
   `workspaces` is empty, the SPA falls back to Pinned/Recent.
+- A chat created **from the phone** in a *registered project folder* must not be grouped as
+  Ungrouped. If it is, the frame that created it sent only `cwd`: DSH attaches a session to a
+  project only for `workspaceId` (`sessionController.create` takes one xor the other). Check
+  `sessions.create` carries `workspaceId`, and that the bridge's `workspaceForPath` promotion
+  resolves the registry path (Windows compares case-insensitively). Existing chats: **Project →
+  pick the project** in the session menu (`session.attach`).
 
 ## Command palette shows only `/compact`
 

@@ -24,9 +24,13 @@ export const sessionsFrameMethods = {
   },
   async onSessionsCreateFrame(peer, frame, type) {
     const cwd = typeof frame.cwd === 'string' ? frame.cwd.trim() : ''
+    const workspaceId = typeof frame.workspaceId === 'string' ? frame.workspaceId.trim() : ''
     const created = await this.callBridge('createSession', {
       preset: typeof frame.preset === 'string' ? frame.preset : undefined,
-      cwd: cwd.length > 0 ? cwd : undefined,
+      // A project files the new Session under that Workspace; the Host rejects
+      // both fields at once, so the project wins over the directory.
+      workspaceId: workspaceId.length > 0 ? workspaceId : undefined,
+      cwd: workspaceId.length === 0 && cwd.length > 0 ? cwd : undefined,
     })
     peer.sendObject({
       type: 'sessions',
@@ -122,6 +126,26 @@ export const sessionsFrameMethods = {
     }
     return
   },
+  async onSessionAttachFrame(peer, frame, type) {
+    if (typeof frame.sessionId !== 'string') throw new Error('sessionId required')
+    if (typeof frame.workspaceId !== 'string') throw new Error('workspaceId required')
+    const result = await this.callBridgeResult(
+      'attachSessionToWorkspace',
+      frame.sessionId,
+      frame.workspaceId,
+    )
+    if (!result.ok) {
+      peer.sendObject({ type: 'error', code: result.code, message: result.message })
+      return
+    }
+    peer.sendObject({
+      type: 'session.attached',
+      sessionId: frame.sessionId,
+      workspaceId: result.value?.workspaceId ?? frame.workspaceId,
+    })
+    this.broadcastSessionRefresh()
+    return
+  },
   async onSessionUnpinFrame(peer, frame, type) {
     if (typeof frame.sessionId !== 'string') throw new Error('sessionId required')
     const result = await this.callBridgeResult('setSessionPinned', frame.sessionId, type === 'session.pin')
@@ -169,6 +193,7 @@ export const sessionsFrameMap = {
   'sessions.search': 'onSessionsSearchFrame',
   'session.rename': 'onSessionRenameFrame',
   'session.fork': 'onSessionForkFrame',
+  'session.attach': 'onSessionAttachFrame',
   'session.pin': 'onSessionUnpinFrame',
   'session.unpin': 'onSessionUnpinFrame',
   'session.archive': 'onSessionUnarchiveFrame',

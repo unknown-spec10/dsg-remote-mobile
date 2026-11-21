@@ -156,9 +156,26 @@ function fakeBridge() {
         sourceEventSeq: null,
       }
     },
-    async createSession({ preset } = {}) {
-      calls.push(['createSession', preset])
-      return { id: 's2', title: 'New session', running: false, preset: preset ?? 'standard', model: null }
+    async createSession({ preset, workspaceId, cwd } = {}) {
+      calls.push(['createSession', preset, workspaceId ?? null, cwd ?? null])
+      if (workspaceId && !workspaces.some((entry) => entry.id === workspaceId)) {
+        return { ok: false, error: 'that project does not exist any more; reopen the session sheet', errorCode: 'not-found' }
+      }
+      return {
+        id: workspaceId ? 's3' : 's2',
+        title: 'New session',
+        running: false,
+        preset: preset ?? 'standard',
+        model: null,
+        workspaceId: workspaceId ?? null,
+      }
+    },
+    async attachSessionToWorkspace(id, workspaceId) {
+      calls.push(['attachSessionToWorkspace', id, workspaceId])
+      if (!workspaces.some((entry) => entry.id === workspaceId)) {
+        return { ok: false, error: 'that project does not exist any more; reopen the list', errorCode: 'not-found' }
+      }
+      return { ok: true, sessionId: id, workspaceId }
     },
     async history(id, opts) {
       calls.push(['history', id, opts])
@@ -1125,6 +1142,35 @@ async function main() {
     const createdOpen = await nextOfType(authedWs, 'session.opened')
     assert.equal(createdOpen.session.id, 's2', 'create must send session.opened for the new session')
     assert.ok(bridge.calls.some((call) => call[0] === 'openSession' && call[1] === 's2'))
+
+    // A project choice must reach the Host as workspaceId: only a named
+    // Workspace files the session under that project (a bare cwd stays
+    // ungrouped on the desktop sidebar).
+    authedWs.send({ type: 'sessions.create', preset: 'standard', workspaceId: 'ws2' })
+    const projectList = await nextOfType(authedWs, 'sessions')
+    assert.equal(projectList.activeSessionId, 's3', 'a project create must activate the new session')
+    await nextOfType(authedWs, 'session.opened')
+    assert.ok(
+      bridge.calls.some((call) => call[0] === 'createSession' && call[2] === 'ws2'),
+      'sessions.create must pass workspaceId to the bridge',
+    )
+    assert.ok(
+      !bridge.calls.some(
+        (call) => call[0] === 'createSession' && call[2] === 'ws2' && call[3] !== null,
+      ),
+      'sessions.create must not send cwd alongside workspaceId',
+    )
+
+    // Moving an existing session into a project is acknowledged and followed by
+    // a sessions refresh; an unknown project answers an error frame.
+    authedWs.send({ type: 'session.attach', sessionId: 's1', workspaceId: 'ws2' })
+    const attached = await nextOfType(authedWs, 'session.attached')
+    assert.equal(attached.sessionId, 's1')
+    assert.equal(attached.workspaceId, 'ws2')
+    await nextOfType(authedWs, 'sessions')
+    authedWs.send({ type: 'session.attach', sessionId: 's1', workspaceId: 'ws-missing' })
+    const attachFailed = await nextOfType(authedWs, 'error')
+    assert.equal(attachFailed.code, 'not-found', 'an unknown project must answer not-found')
 
     authedWs.send({ type: 'prompt', sessionId: 's1', text: 'do the thing', requestId: 'r1' })
     await new Promise((resolve) => setTimeout(resolve, 100))

@@ -229,11 +229,12 @@ carries `type`; data frames additionally carry `sessionId`.
 ```jsonc
 { "type": "sessions.list" }
 { "type": "sessions.open",    "sessionId": "..." }
-{ "type": "sessions.create",  "preset": "standard", "cwd": "/path/to/dir",
-  "requestId": "..." }                                      // all optional; requestId optional
+{ "type": "sessions.create",  "workspaceId": "ws-id", "preset": "standard",
+  "cwd": "/path/to/dir", "requestId": "..." }   // all optional; project xor directory
 { "type": "sessions.search",  "query": "literal message text" }   // cold-safe, max 20 sessions
 { "type": "session.rename",   "sessionId": "...", "title": "New title" }
 { "type": "session.fork",     "sessionId": "...", "atSeq": 123 }   // atSeq optional
+{ "type": "session.attach",   "sessionId": "...", "workspaceId": "ws-id" }
 { "type": "session.pin",      "sessionId": "..." }
 { "type": "session.unpin",    "sessionId": "..." }
 { "type": "session.archive",  "sessionId": "...", "stopActivity": false } // stopActivity optional
@@ -336,6 +337,18 @@ session belongs to no registered workspace (for example one created with a plain
 `workspaceId` and shows ungrouped sessions separately. Names, ids and project root paths only —
 never session content.
 
+**Project membership.** The Host files a session under a project only when creation names the
+Workspace: `sessionController.create` takes `workspaceId` **xor** `cwd`, and a cwd-only session
+is never attached, so it shows up as ungrouped on the desktop sidebar. `sessions.create`
+therefore takes `workspaceId` as the primary choice; when only `cwd` is sent and that directory
+is exactly a registered project root, the bridge sends that project's `workspaceId` instead
+(case- and separator-insensitive on Windows). Any other `cwd` stays an ungrouped session.
+`session.attach` moves an existing session into a project — the repair path for sessions
+created before the phone named a project: it answers `session.attached`, is followed by a
+`sessions` refresh, and changes grouping only (the Host validates that the session's own
+working directory resolves to the project root, so a session started in another folder is
+refused with `code: "bad-request"`).
+
 `context.get` returns the context-window meter for one session. It is cold-safe (read from
 the Host's `contextPressure` / `tokenUsage` projections): `usedTokens` prefers
 `projectedTokens` (the size the next request would send) and falls back to
@@ -358,7 +371,8 @@ relativised to the session directory or reduced to a short tail — the phone ne
 Creating a session also opens it: the server answers `sessions` with `activeSessionId` and a
 `session.opened` payload (created row plus empty history/queue if the follow-up open fails). A
 failure echoes the optional `requestId` so the phone can leave its progress sheet immediately
-instead of waiting for the local timeout.
+instead of waiting for the local timeout. When the request names a project the created row
+carries that `workspaceId`; when `workspaceId` and `cwd` are both sent the project wins.
 
 Commands: `commands.list` requires a live Agent, so a cold session answers
 `available: false` (the phone never activates a session just to list commands). For a live
@@ -445,6 +459,7 @@ parent `sessionId`; the SPA refreshes the catalog/transcript instead of streamin
 
 { "type": "session.pinned", "sessionId": "...", "pinned": true, "archived": false }
 { "type": "session.archived", "sessionId": "...", "archived": true, "pinned": false }
+{ "type": "session.attached", "sessionId": "...", "workspaceId": "ws-id" }
 
 { "type": "queue", "sessionId": "...",
   "items": [{ "id", "placement": "queued|steering|context", "rpcId": "..."?, "text": "..." }],

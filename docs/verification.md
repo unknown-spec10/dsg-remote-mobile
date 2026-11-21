@@ -54,7 +54,7 @@ mutate the Host, so they are not CI checks.
 - Static assets carry a content-derived `?v=<hash>` revision (source placeholder `?v=1`) and are served `no-store`, with the service worker cache
   bumped in step so an installed phone cannot pin an older bundle. Text assets are precompressed:
   `app.js` is served as ~82 KB gzip (from 363 KB) with `vary: accept-encoding`; `release-check`
-  enforces raw/gzip size budgets and a 120 KB gzipped first-load shell.
+  enforces raw/gzip size budgets and a 124 KB gzipped first-load shell.
 - Command palette over the live protocol (v20): `commands.list` for a live `standard` Agent
   returned `compact, feedback, goal, plan` with argument hints (`/goal`/`/plan` hints);
   `/compact` compacted 4 history items (~909 tokens), `/goal` reported "No goal is currently
@@ -70,6 +70,15 @@ mutate the Host, so they are not CI checks.
   default list (explicit **Show archived (N)** control), persists collapsed projects, and
   forces sections open while searching. `dev/ui-check.mjs` asserts all of this against
   headless Chrome with zero console errors.
+- Project grouping on create (bug fixed): a chat created from the phone in a registered project
+  folder was listed as **Ungrouped** on the desktop, because `sessions.create` sent only `cwd`
+  and DSH's `sessionController.create` attaches a session to a project only for `workspaceId`.
+  `dev/changes-bridge-check.mjs` now asserts the bridge sends `workspaceId` for a chosen project
+  and for a `cwd` that is exactly a project root (and `cwd` alone otherwise), plus
+  `attachSessionToWorkspace` success/`not-found`/misfiled-refusal with no path echoed;
+  `dev/server-smoke.mjs` asserts the `sessions.create { workspaceId }` pass-through and the
+  `session.attach` → `session.attached` + `sessions` refresh. Confirming it in the live desktop
+  sidebar needs a paired phone (manual) after the plugin reload is picked up.
 - Web Push hardening (v20): a subscription endpoint must be HTTPS on a known browser push
   provider (FCM/Mozilla/WNS/Apple) or an operator-configured suffix
   (`PA_REMOTE_MOBILE_PUSH_HOSTS`), so a paired device cannot use the Host as an HTTPS request

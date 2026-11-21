@@ -44,6 +44,7 @@ at a Host you do not control.
 | `node dev/layout-probe.mjs` | 320/360/390/412 px overflow + centred header/meter (env `WIDTH`, `OUT`) |
 | `node dev/commands-live.mjs` | live palette, argument passthrough, `/export`+`/permission` refused, cleanup archive |
 | `node dev/session-features-live.mjs` | rename/search/pin/archive guards |
+| `node dev/project-live.mjs` | project grouping: a `sessions.create { workspaceId }` for an unknown project is refused *before* creating anything, `session.attach` is dispatched and validated (`not-found` / misfiled `bad-request` with no path echoed), an idempotent attach keeps the session's project, and every refusal leaves grouping untouched (no throwaway sessions created, no real session moved) |
 | `node dev/fork-live.mjs` | branch-from-message: `session.fork { atSeq }` on a throwaway session with one tiny prompt, boundary history check, archives both and revokes the device |
 | `node dev/model-effort-live.mjs` | reasoning catalog/selection round-trip (no model tokens) |
 | `node dev/image-live.mjs`, `dev/changes-live.mjs`, `dev/approval-context-live.mjs`, `dev/live-check.mjs` | feature-specific live probes |

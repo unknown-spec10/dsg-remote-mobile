@@ -32,11 +32,13 @@ the desktop-style project grouping, the chat surface and the Host command palett
 
 - **Real-time chat** — token streaming, markdown, syntax-highlighted code, stop and steer,
   slash-command autocomplete, camera/file attachments, and edit-in-composer.
-- **Sessions** — list, open, create (with an agent preset, a project shortcut and an optional
-  working directory), rename, fork, pin/unpin and archive/unarchive. The list is grouped by
+- **Sessions** — list, open, create (with an agent preset, a project and an optional working
+  directory), rename, fork, pin/unpin and archive/unarchive. The list is grouped by
   registered project workspace exactly like the desktop sidebar (collapsible project sections,
   an **Ungrouped** section, pinned rows first) and archived sessions are hidden behind an
-  explicit **Show archived** control. Content search when the deployment enables the Host's
+  explicit **Show archived** control. A chat started from the phone joins the chosen project, so
+  it lands under that project on the desktop too; **Project** in the session menu moves an
+  already-ungrouped chat into a project. Content search when the deployment enables the Host's
   session-query index.
 - **Model and preset selection** — switch the session's provider/model/reasoning effort and
   the DSH agent preset from the phone.
@@ -274,10 +276,11 @@ node dev/static-check.mjs        # served SPA files, headers/CSP, PWA surface, s
 node dev/client-check.mjs        # executes the browser half against a fake loader/React shim
 node dev/desk-auth-check.mjs     # desktop endpoint loopback/key policy and same-origin route
 node dev/toggle-check.mjs        # on/off switch closes and reopens the listener
-node dev/changes-bridge-check.mjs# context meter, changed files/diffs, command palette, project mapping
+node dev/changes-bridge-check.mjs# context meter, changed files/diffs, command palette, project mapping + attach
 node dev/spa-check.mjs           # SPA helper/id/version consistency (reads mobile/)
 node dev/release-check.mjs       # package files completeness + public-release invariants
 node dev/ui-check.mjs            # live: project grouping, archived filter, command palette (headless Chrome)
+node dev/project-live.mjs        # live: project create/attach validation (non-destructive)
 node dev/capture-screenshots.mjs # regenerates docs/screenshots from the mock server (headless Chrome)
 ```
 

@@ -258,6 +258,8 @@ for (const name of publishedText) {
 // --- shell size budgets ---------------------------------------------------
 // The phone shell is served uncompressed from disk and gzipped on the wire.
 // Growth is allowed, but deliberately: raising a budget is a conscious edit.
+// 124 KB (was 120): project selection in the New session sheet plus the
+// "move to project" picker (grouping fix), which needs no extra request.
 const kbytes = (bytes) => (bytes / 1024).toFixed(1)
 const budgets = [
   ['mobile/app.js', 420 * 1024, 100 * 1024],
@@ -282,8 +284,8 @@ assert.ok(styleGzip <= 24 * 1024, `CSS shell is ${kbytes(styleGzip)} KB gzipped 
 const shellGzip = ['mobile/app.js', ...styleFiles, 'mobile/index.html', 'mobile/sw.js']
   .reduce((total, name) => total + gzipSync(readFileSync(join(root, name)), { level: 9 }).length, 0)
 assert.ok(
-  shellGzip <= 120 * 1024,
-  `first-load shell is ${kbytes(shellGzip)} KB gzipped (budget 120 KB)`,
+  shellGzip <= 124 * 1024,
+  `first-load shell is ${kbytes(shellGzip)} KB gzipped (budget 124 KB)`,
 )
 
 console.log(`PASS release packaging check (${pkg.files.length} files entries, ${required.length} required assets, ${publishedText.length} published text files scanned)`)

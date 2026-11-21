@@ -551,7 +551,11 @@ drag-to-dismiss from the grabber.
   section with title + snippet (result rows already in the session list are skipped). When
   this deployment answers `unavailable`, the SPA disables message search for the sheet
   lifetime, keeps the local filter and explains once (no retry spam, no broken UI).
-- Session menu (⋯) row actions: **Rename** (sheet with pre-filled input, Save disabled while
+- Session menu (⋯) row actions: **Project / Change project** (project picker; sends
+  `session.attach` so a chat created before the phone named a project — or in a project folder
+  typed by hand — moves out of **Ungrouped** on the desktop too; the Host validates that the
+  session's folder is the project root, so a refusal is explained without echoing Host paths),
+  **Rename** (sheet with pre-filled input, Save disabled while
   blank, note that the desktop may shorten titles), **Pin/Unpin**, **Archive/Unarchive**
   (second tap when a run is active sends `stopActivity: true`; the first tap only explains
   the stop), and **Fork session** (second tap confirms; the fork arrives as a new
@@ -749,8 +753,9 @@ None change the wire format; all are client-side heuristics.
    is optimistic: model/preset labels update on tap, optimistic user bubbles reconcile via
    history, and stop stays "Stopping…" until `session.status { running: false }`. Failures
    surface through `error` frames and toasts.
-3. **`sessions.create` has no documented response.** The SPA waits for the resulting
-   `sessions`/`session.opened` frames and times out after 12 s with a toast.
+3. **`sessions.create` response.** The SPA waits for the `sessions` + `session.opened`
+   frames that follow it and turns into a retry state on a matching `requestId` error,
+   with a 25 s fallback sheet.
 4. **Approvals are not part of `HistoryItem`.** Pending approvals are kept in a client map
    and re-attached to the transcript on `history` reload; resolved approvals live only in
    the current view/Activity feed until the transcript reloads.

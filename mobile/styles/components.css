@@ -4669,6 +4669,12 @@
   white-space: nowrap;
 }
 
+.chip-row .chip.is-active {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--bg);
+}
+
 .sheet-divider {
   height: 1px;
   margin: 10px 12px;

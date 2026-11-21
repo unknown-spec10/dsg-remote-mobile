@@ -115,7 +115,12 @@ Notes verified in `lib/types/history/controller.js` and `lib/types/history.js`:
   cold session, and returns `{ accepted: true }`. `mode` is required by the type
   and defaults to queue behaviour in the implementation; the bridge sends `'queue'`.
 - `create()` writes to `defaultCwd` (`process.cwd()` of the harness) when neither
-  `workspaceId` nor `cwd` is given. The bridge deliberately never sends `cwd`.
+  `workspaceId` nor `cwd` is given. A `workspaceId` makes the Host attach the new session to
+  that Workspace (`workspace.attachSession`); a bare `cwd` never attaches, which is why a
+  phone-created chat used to appear **Ungrouped** on the desktop. The bridge sends
+  `workspaceId` for the project the phone picked and promotes a `cwd` that exactly equals a
+  registered project root; any other `cwd` stays ungrouped. `attachSession(sessionId,
+  workspaceId)` (`workspaceRegistry.get(id).attachSession`) moves an existing session in.
 
 ---
 
@@ -462,7 +467,8 @@ All bridge methods resolve; none reject.
   `listPresets → {presets:[],current:null}`.
 - `openSession` returns either `{ session, history }` or
   `{ ok: false, error: '<message>', errorCode: 'not-found'|'bad-request'|'internal' }`.
-- `createSession` returns a session object with `id`, or the same error envelope.
+- `createSession` returns a session object with `id` (and `workspaceId` for a project create),
+  or the same error envelope.
 - `prompt`/`cancel`/`selectModel`/`selectPreset` resolve `undefined` on success
   and the error envelope on failure. `server.js`'s `callBridge()` already treats
   any object with `ok === false` as a thrown failure (`new Error(value.error)`),
@@ -563,7 +569,8 @@ All bridge methods resolve; none reject.
 |---|---|
 | `listSessions()` | `sessionController.list({}, signal)`; fallback `agents.list()` |
 | `openSession(id)` | `sessionController.events({address:{kind:'session',id},maxMessages:50})` + `list()` / `projections()` / `state()` |
-| `createSession({preset})` | `sessionController.create({agentPreset?})` |
+| `createSession({preset,workspaceId,cwd})` | `sessionController.create({agentPreset?, workspaceId} \| {cwd})`; a `cwd` equal to a registered project root is sent as that `workspaceId` |
+| `attachSessionToWorkspace(id,workspaceId)` | `workspaceRegistry.get(workspaceId).attachSession(id)` (navigation only; the Host validates the session's cwd) |
 | `history(id,{limit})` | `sessionController.events({..., maxMessages:limit})` |
 | `prompt(id,text,requestId)` | `sessionController.prompt({sessionId,requestId,mode:'queue',content:[{type:'text',text}]}, signal)` |
 | `cancel(id)` | `sessionController.cancel({sessionId})`; fallback `agent.cancel({kind:'user'})` |
@@ -576,7 +583,8 @@ All bridge methods resolve; none reject.
 | `subscribe(handlers)` | `ctx.on('agent/assistant-stream'|'session/event'|'agent/status'|'agent/error'|'approval/request'|'user-questions/request', {global:true})` |
 | `dispose()` | dispose listeners, settle pending approvals/questions, clear maps |
 
-The v2 surface (`createSession`, `renameSession`, `forkSession`, `searchSessions`,
+The v2 surface (`createSession`, `attachSessionToWorkspace`, `renameSession`, `forkSession`,
+`searchSessions`,
 `setSessionPinned/Archived`, `listQueue`/`updateQueue`, `contextFor`, `changesList/Diff`,
 `listCommands`/`executeCommand`, `saveUpload`/`readUpload`, `imageLimits`, `listModels`,
 `selectModel`, `listPresets`, `selectPreset`) is documented method-by-method in

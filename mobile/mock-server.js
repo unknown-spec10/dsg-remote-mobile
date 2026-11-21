@@ -537,6 +537,11 @@ function findSession(id) {
   return serverState.sessions.find((session) => session.id === id) || null;
 }
 
+function findWorkspace(id) {
+  if (typeof id !== 'string' || id.length === 0) return null;
+  return WORKSPACES.find((workspace) => workspace.id === id) || null;
+}
+
 function publicSession(session) {
   return {
     id: session.id,
@@ -1597,6 +1602,16 @@ function handleClientFrame(conn, frame) {
         serverState.presets.presets.some((entry) => entry.id === frame.preset)
           ? frame.preset
           : serverState.presets.current;
+      /* Mirror the Host: a project files the Session under that Workspace,
+         while a bare directory leaves it ungrouped. */
+      const workspace =
+        typeof frame.workspaceId === 'string' ? findWorkspace(frame.workspaceId) : null;
+      if (typeof frame.workspaceId === 'string' && frame.workspaceId && !workspace) {
+        conn.sendText(
+          JSON.stringify(errorFrame('not-found', 'That project does not exist.'))
+        );
+        return;
+      }
       const session = {
         id: 'sess-' + randomBytes(3).toString('hex'),
         title: 'New session',
@@ -1612,9 +1627,11 @@ function handleClientFrame(conn, frame) {
         turn: 0,
         agentAvailable: true,
         pinned: false,
-        archived: false
+        archived: false,
+        workspaceId: workspace ? workspace.id : null
       };
       serverState.sessions.unshift(session);
+      if (workspace) workspace.sessionIds.unshift(session.id);
       histories.set(session.id, []);
       queues.set(session.id, []);
       serverState.activeSessionId = session.id;
@@ -1627,6 +1644,36 @@ function handleClientFrame(conn, frame) {
           queue: []
         })
       );
+      return;
+    }
+
+    case 'session.attach': {
+      const session = findSession(frame.sessionId);
+      if (!session) {
+        conn.sendText(JSON.stringify(errorFrame('not-found', 'Unknown session.')));
+        return;
+      }
+      const workspace =
+        typeof frame.workspaceId === 'string' ? findWorkspace(frame.workspaceId) : null;
+      if (!workspace) {
+        conn.sendText(
+          JSON.stringify(errorFrame('not-found', 'That project does not exist.'))
+        );
+        return;
+      }
+      for (const entry of WORKSPACES) {
+        entry.sessionIds = entry.sessionIds.filter((id) => id !== session.id);
+      }
+      workspace.sessionIds.unshift(session.id);
+      session.workspaceId = workspace.id;
+      conn.sendText(
+        JSON.stringify({
+          type: 'session.attached',
+          sessionId: session.id,
+          workspaceId: workspace.id
+        })
+      );
+      broadcastSessions();
       return;
     }
 
@@ -1814,9 +1861,13 @@ function handleClientFrame(conn, frame) {
         turn: 0,
         agentAvailable: true,
         pinned: false,
-        archived: false
+        archived: false,
+        /* The Host attaches a fork to the source Session's Workspace. */
+        workspaceId: session.workspaceId || null
       };
       serverState.sessions.unshift(fork);
+      const forkWorkspace = session.workspaceId ? findWorkspace(session.workspaceId) : null;
+      if (forkWorkspace) forkWorkspace.sessionIds.unshift(fork.id);
       let forkHistory = historyOf(session.id).slice();
       if (atSeq !== null) {
         /* Keep the durable rows up to the requested event, mirroring a Host

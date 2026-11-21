@@ -357,6 +357,8 @@ import {
     createRequestId: null,
     cwdDraft: '',
     cwdRecents: [],
+    /* Project chosen in the New session sheet (`null` = an ungrouped session). */
+    projectDraft: null,
     sessionQuery: '',
     sessionFilter: 'all',
     actionItem: null,
@@ -393,6 +395,9 @@ import {
     confirmArchiveTimer: null,
     confirmFork: false,
     confirmForkTimer: null,
+    /* Pending "move to project" confirmation from the Host. */
+    projectMove: null,
+    projectMoveTimer: null,
     confirmBranchSeq: null,
     confirmBranchTimer: null,
     /* Per-session composer text, memory only (never persisted on the phone). */
@@ -1050,6 +1055,9 @@ import {
         break;
       case 'session.archived':
         onSessionArchived(frame);
+        break;
+      case 'session.attached':
+        onSessionAttached(frame);
         break;
       case 'queue':
         onQueueFrame(frame);
@@ -1804,6 +1812,10 @@ import {
     base.pinned = incoming.pinned === undefined ? !!base.pinned : !!incoming.pinned;
     base.archived =
       incoming.archived === undefined ? !!base.archived : !!incoming.archived;
+    base.workspaceId =
+      incoming.workspaceId === undefined
+        ? base.workspaceId || null
+        : incoming.workspaceId || null;
     return base;
   }
 
@@ -2106,6 +2118,23 @@ import {
       updateSendState();
     }
     if (S.sheet === 'sessions' || S.sheet === 'menu') buildSheet();
+  }
+
+  function onSessionAttached(frame) {
+    if (!frame || !frame.sessionId) return;
+    var workspaceId = frame.workspaceId ? String(frame.workspaceId) : null;
+    var row = findSessionRow(frame.sessionId);
+    if (row) row.workspaceId = workspaceId;
+    if (S.activeSessionId === frame.sessionId && S.session) {
+      S.session.workspaceId = workspaceId;
+    }
+    if (S.projectMove && S.projectMove.sessionId === frame.sessionId) {
+      S.projectMove = null;
+      clearTimeout(S.projectMoveTimer);
+      S.projectMoveTimer = null;
+      toast('Grouped under ' + (projectLabel(workspaceId) || 'the project') + '.');
+    }
+    if (S.sheet === 'sessions' || S.sheet === 'menu' || S.sheet === 'project') buildSheet();
   }
 
   function onLimits(frame) {
@@ -3661,6 +3690,13 @@ import {
   function onServerError(frame) {
     markAway('errors');
     var described = describeServerError(frame);
+    if (S.projectMove) {
+      /* The move failed or the socket dropped the reply: stop waiting for a
+         confirmation, the message below already explains what happened. */
+      S.projectMove = null;
+      clearTimeout(S.projectMoveTimer);
+      S.projectMoveTimer = null;
+    }
     if (S.creatingSession && frame.requestId && frame.requestId === S.createRequestId) {
       clearTimeout(S.createTimer);
       S.createTimer = null;
@@ -8154,6 +8190,9 @@ import {
       case 'menu':
         buildMenuSheet();
         break;
+      case 'project':
+        buildProjectSheet();
+        break;
       case 'attach':
         buildAttachSheet();
         break;
@@ -8246,6 +8285,50 @@ import {
   function projectPathLabel(ws) {
     var value = ws && ws.path ? String(ws.path) : '';
     return value.replace(/[\\/]+$/, '');
+  }
+
+  /** The registered project with this id, when the Host still lists it. */
+  function projectForId(workspaceId) {
+    if (!workspaceId) return null;
+    var workspaces = Array.isArray(S.workspaces) ? S.workspaces : [];
+    for (var i = 0; i < workspaces.length; i += 1) {
+      var ws = workspaces[i];
+      if (ws && ws.id && String(ws.id) === String(workspaceId)) return ws;
+    }
+    return null;
+  }
+
+  function projectLabel(workspaceId) {
+    var ws = projectForId(workspaceId);
+    return ws ? projectTitle(ws) : '';
+  }
+
+  /** Case/slash-insensitive key for comparing two directories. */
+  function pathKey(value) {
+    return String(value || '')
+      .trim()
+      .replace(/\\/g, '/')
+      .replace(/\/+$/, '')
+      .toLowerCase();
+  }
+
+  /** The project whose root is exactly this directory (the Host repeats the check). */
+  function projectIdForPath(dir) {
+    var wanted = pathKey(dir);
+    if (!wanted) return null;
+    var workspaces = Array.isArray(S.workspaces) ? S.workspaces : [];
+    for (var i = 0; i < workspaces.length; i += 1) {
+      var ws = workspaces[i];
+      if (ws && ws.id && pathKey(ws.path) === wanted) return String(ws.id);
+    }
+    return null;
+  }
+
+  /** The project the open session belongs to, if any. */
+  function activeProjectId() {
+    if (S.session && S.session.workspaceId) return String(S.session.workspaceId);
+    var row = S.activeSessionId ? findSessionRow(S.activeSessionId) : null;
+    return row && row.workspaceId ? String(row.workspaceId) : null;
   }
 
   function readCollapsedProjects() {
@@ -8734,6 +8817,83 @@ import {
     }
     setSheetHead('New session', 'Choose how the agent should work');
     var body = refs.sheetBody;
+    var projects = Array.isArray(S.workspaces) ? S.workspaces : [];
+    /* A project removed on the desktop must not be sent as a stale choice. */
+    if (S.projectDraft && !projectForId(S.projectDraft)) S.projectDraft = null;
+    var projectChips = null;
+    var projectHint = null;
+
+    function paintProjectChoice() {
+      if (!projectChips) return;
+      Array.prototype.forEach.call(projectChips.children, function (chip) {
+        var id = chip.getAttribute('data-workspace-id') || '';
+        var chosen = id === (S.projectDraft || '');
+        chip.classList.toggle('is-active', chosen);
+        chip.setAttribute('aria-pressed', chosen ? 'true' : 'false');
+      });
+      if (projectHint) {
+        projectHint.textContent = S.projectDraft
+          ? 'The new chat joins this project and is grouped there on the desktop.'
+          : 'No project: the new chat is ungrouped on the desktop.';
+      }
+    }
+
+    /** The directory box is the fallback, so a project root typed there counts. */
+    function syncProjectFromDirectory() {
+      if (!projects.length) return;
+      var matched = projectIdForPath(S.cwdDraft);
+      if (matched === S.projectDraft) return;
+      S.projectDraft = matched;
+      paintProjectChoice();
+    }
+
+    /** Chip row: one project at a time, plus the explicit "No project" choice. */
+    function projectChip(id, ws, label, hint) {
+      var chip = el('button', {
+        class: 'chip',
+        attrs: {
+          type: 'button',
+          title: hint || label,
+          'data-workspace-id': id,
+          'aria-pressed': 'false'
+        },
+        text: label
+      });
+      chip.addEventListener('click', function () {
+        S.projectDraft = id || null;
+        S.cwdDraft = id && ws && ws.path ? String(ws.path) : '';
+        if (cwdInput) cwdInput.value = S.cwdDraft;
+        paintProjectChoice();
+        try {
+          if (cwdInput) cwdInput.focus({ preventScroll: true });
+        } catch (err) {
+          /* ignore */
+        }
+      });
+      return chip;
+    }
+
+    if (projects.length) {
+      body.appendChild(el('p', { class: 'sheet-section', text: 'Project' }));
+      projectChips = el('div', {
+        class: 'chip-row',
+        attrs: { role: 'group', 'aria-label': 'Project' }
+      });
+      projectChips.appendChild(
+        projectChip('', null, 'No project', 'Do not file this chat under a project')
+      );
+      projects.forEach(function (ws) {
+        if (!ws || !ws.id) return;
+        var projectPath = typeof ws.path === 'string' ? ws.path : '';
+        projectChips.appendChild(
+          projectChip(String(ws.id), ws, projectTitle(ws), projectPath || projectTitle(ws))
+        );
+      });
+      body.appendChild(projectChips);
+      projectHint = el('p', { class: 'sheet-note' });
+      body.appendChild(projectHint);
+      paintProjectChoice();
+    }
 
     body.appendChild(el('p', { class: 'sheet-section', text: 'Working directory' }));
     var cwdInput = el('input', {
@@ -8749,33 +8909,9 @@ import {
     cwdInput.value = S.cwdDraft || '';
     cwdInput.addEventListener('input', function () {
       S.cwdDraft = cwdInput.value;
+      syncProjectFromDirectory();
     });
     body.appendChild(cwdInput);
-    var projects = Array.isArray(S.workspaces) ? S.workspaces : [];
-    if (projects.length) {
-      body.appendChild(el('p', { class: 'sheet-section', text: 'Projects' }));
-      var projectChips = el('div', { class: 'chip-row' });
-      projects.forEach(function (ws) {
-        if (!ws || !ws.path) return;
-        var projectPath = String(ws.path);
-        var chip = el('button', {
-          class: 'chip',
-          attrs: { type: 'button', title: projectPath },
-          text: projectTitle(ws)
-        });
-        chip.addEventListener('click', function () {
-          S.cwdDraft = projectPath;
-          cwdInput.value = projectPath;
-          try {
-            cwdInput.focus({ preventScroll: true });
-          } catch (err) {
-            /* ignore */
-          }
-        });
-        projectChips.appendChild(chip);
-      });
-      if (projectChips.childNodes.length) body.appendChild(projectChips);
-    }
     var recent = recentCwds();
     if (recent.length) {
       var recentChips = el('div', { class: 'chip-row' });
@@ -8789,6 +8925,7 @@ import {
               click: function () {
                 cwdInput.value = dir;
                 S.cwdDraft = dir;
+                syncProjectFromDirectory();
                 try {
                   cwdInput.focus({ preventScroll: true });
                 } catch (err) {
@@ -8835,7 +8972,7 @@ import {
           title: 'Start session',
           sub: 'Use the default agent preset',
           onClick: function () {
-            createSession(null, S.cwdDraft);
+            createSession(null, S.cwdDraft, S.projectDraft);
           }
         })
       );
@@ -8857,7 +8994,7 @@ import {
               )
             : null,
           onClick: function () {
-            createSession(preset.id, S.cwdDraft);
+            createSession(preset.id, S.cwdDraft, S.projectDraft);
           }
         })
       );
@@ -9738,6 +9875,101 @@ import {
     setSheetFoot(null);
   }
 
+  /**
+   * Project picker for the open session. DSH files a session under a project
+   * only by membership, and joining validates that the session's working
+   * directory *is* the project folder, so the Host can still refuse a pick.
+   */
+  function buildProjectSheet() {
+    var current = activeProjectId();
+    setSheetHead(
+      'Project',
+      current ? 'Grouped under ' + (projectLabel(current) || 'a project') : 'This chat is ungrouped'
+    );
+    var body = refs.sheetBody;
+    var workspaces = Array.isArray(S.workspaces) ? S.workspaces : [];
+    if (!S.session) {
+      body.appendChild(el('p', { class: 'sheet-note', text: 'Open a session first.' }));
+      setSheetFoot(null);
+      return;
+    }
+    if (!workspaces.length) {
+      body.appendChild(
+        el('p', {
+          class: 'sheet-note',
+          text: 'The Harness reported no projects. Create one on the desktop, then reopen this sheet.'
+        })
+      );
+      body.appendChild(
+        row({
+          icon: 'refresh',
+          title: 'Check again',
+          sub: 'Reload the session and project list',
+          onClick: function () {
+            sendFrame({ type: 'sessions.list' });
+          }
+        })
+      );
+      setSheetFoot(null);
+      return;
+    }
+    workspaces.forEach(function (ws) {
+      if (!ws || !ws.id) return;
+      var id = String(ws.id);
+      var isCurrent = id === current;
+      var pathLabel = projectPathLabel(ws);
+      body.appendChild(
+        row({
+          icon: 'folder',
+          title: projectTitle(ws),
+          sub: isCurrent ? 'Current project' : pathLabel || 'Project folder',
+          active: isCurrent,
+          disabled: isCurrent,
+          trailing: isCurrent
+            ? el('span', { class: 'row-check' }, icon('check'))
+            : null,
+          onClick: function () {
+            moveSessionToProject(id);
+          }
+        })
+      );
+    });
+    body.appendChild(
+      el('p', {
+        class: 'sheet-note',
+        text:
+          'A session can join only the project whose folder is its working ' +
+          'directory. A chat started somewhere else stays ungrouped.'
+      })
+    );
+    setSheetFoot(null);
+  }
+
+  /** Ask the Host to attach the open session to one project (navigation only). */
+  function moveSessionToProject(workspaceId) {
+    if (!S.session) return;
+    var id = String(workspaceId || '');
+    if (!id) return;
+    var sent = sendFrame({
+      type: 'session.attach',
+      sessionId: S.session.id,
+      workspaceId: id
+    });
+    if (!sent) {
+      toast('Not connected — try again in a moment.');
+      return;
+    }
+    S.projectMove = { sessionId: S.session.id, workspaceId: id };
+    closeSheet();
+    toast('Moving this chat to ' + (projectLabel(id) || 'the project') + '…');
+    clearTimeout(S.projectMoveTimer);
+    S.projectMoveTimer = setTimeout(function () {
+      if (!S.projectMove) return;
+      S.projectMove = null;
+      toast('The Host has not confirmed the move yet.');
+    }, 8000);
+  }
+
   function buildMenuSheet() {
     setSheetHead(
       S.session ? S.session.title || 'Session' : 'Session',
@@ -9805,6 +10037,24 @@ import {
 
     if (S.session) {
       body.appendChild(el('p', { class: 'sheet-section', text: 'Session' }));
+      var projectId = activeProjectId();
+      var projectName = projectLabel(projectId);
+      body.appendChild(
+        row({
+          icon: 'folder',
+          title: projectId ? 'Change project' : 'Move to project',
+          sub: projectId
+            ? 'Grouped under ' + (projectName || 'a project')
+            : 'This chat is ungrouped on the desktop',
+          trailing: el('span', {
+            class: 'row-meta',
+            text: projectName || 'Ungrouped'
+          }),
+          onClick: function () {
+            openSheet('project');
+          }
+        })
+      );
       body.appendChild(
         row({
           icon: 'compose',
@@ -10208,7 +10458,11 @@ import {
       el('p', {
         class: 'sheet-note',
         text:
-          (request.cwd ? 'Working directory: ' + request.cwd + '. ' : '') +
+          (request.workspaceId
+            ? 'Project: ' + (projectLabel(request.workspaceId) || 'selected') + '. '
+            : request.cwd
+              ? 'Working directory: ' + request.cwd + '. '
+              : '') +
           'You can go back; creation continues and the session opens when it is ready.'
       })
     );
@@ -10250,7 +10504,7 @@ import {
       title: 'Create another',
       sub: 'Only if you do not see it in the sessions list',
       onClick: function () {
-        createSession(request.presetId, request.cwd);
+        createSession(request.presetId, request.cwd, request.workspaceId);
       }
     });
     body.appendChild(retry);
@@ -10266,9 +10520,9 @@ import {
       row({
         icon: 'refresh',
         title: 'Try again',
-        sub: 'Retry with the same preset and directory',
+        sub: 'Retry with the same preset and project',
         onClick: function () {
-          createSession(request.presetId, request.cwd);
+          createSession(request.presetId, request.cwd, request.workspaceId);
         }
       })
     );
@@ -10282,7 +10536,7 @@ import {
     setSheetFoot(null);
   }
 
-  function createSession(presetId, cwd) {
+  function createSession(presetId, cwd, workspaceId) {
     if (S.creatingSession) return;
     var requestId =
       'create-' +
@@ -10291,8 +10545,12 @@ import {
       Math.random().toString(36).slice(2, 8);
     var frame = { type: 'sessions.create', requestId: requestId };
     if (presetId) frame.preset = presetId;
+    var project = typeof workspaceId === 'string' ? workspaceId : '';
     var dir = typeof cwd === 'string' ? cwd.trim() : '';
-    if (dir) frame.cwd = dir;
+    /* The Host takes a project xor a directory: a chosen project decides where
+       the session is filed, and the directory is only the ungrouped fallback. */
+    if (project) frame.workspaceId = project;
+    else if (dir) frame.cwd = dir;
     if (!sendFrame(frame)) {
       toast('Not connected — try again in a moment.');
       return;
@@ -10300,7 +10558,7 @@ import {
     if (dir) rememberCwd(dir);
     S.creatingSession = true;
     S.createRequestId = requestId;
-    S.createRequest = { presetId: presetId || null, cwd: dir };
+    S.createRequest = { presetId: presetId || null, cwd: dir, workspaceId: project || null };
     refs.sessionTitle.textContent = 'Creating session…';
     renderHeaderState();
     showCreatingSessionSheet();

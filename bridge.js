@@ -970,6 +970,54 @@ export function createBridge(ctx, options = {}) {
     }
   }
 
+  /**
+   * Normalize one filesystem path into the shape a Workspace record holds:
+   * absolute, no trailing separator, and case-folded on Windows.
+   * Unresolvable input compares by its trimmed text so a missing drive letter
+   * never turns a lookup into a throw.
+   */
+  function comparablePath(value) {
+    const text = typeof value === 'string' ? value.trim() : '';
+    if (text.length === 0) return '';
+    let normalized = text;
+    try {
+      normalized = resolve(text);
+    } catch {
+      normalized = text;
+    }
+    normalized = normalized.replace(/[\\/]+$/, '');
+    return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+  }
+
+  /**
+   * The registered project whose root is exactly `cwd`, if any.
+   *
+   * DSH files a Session under a project only when creation names the Workspace:
+   * `session.create` takes `workspaceId` xor `cwd`, and a cwd-only Session is
+   * never attached to a Workspace, so the desktop sidebar lists it as
+   * ungrouped. A directory that *is* a project root is therefore promoted to a
+   * `workspaceId` request, which also covers an older client that only sent a
+   * path (a project chip used to fill the directory box).
+   */
+  function workspaceForPath(cwd) {
+    const wanted = comparablePath(cwd);
+    if (wanted.length === 0) return '';
+    try {
+      const registry = service('workspaceRegistry');
+      if (!registry || typeof registry.list !== 'function') return '';
+      const workspaces = registry.list();
+      for (const workspace of Array.isArray(workspaces) ? workspaces : []) {
+        const id = workspace === null || workspace === undefined ? '' : String(workspace.id ?? '');
+        if (id.length === 0) continue;
+        const path = typeof workspace.path === 'string' ? workspace.path : '';
+        if (path.length > 0 && comparablePath(path) === wanted) return id;
+      }
+    } catch (error) {
+      log.warn(`workspace path lookup failed: ${errorMessage(error)}`);
+    }
+    return '';
+  }
+
   /** Whether the Host currently has a live Agent attached for this session. */
   function agentIsLive(sessionId) {
     return getLiveAgent(sessionId) !== undefined;
@@ -1055,6 +1103,14 @@ export function createBridge(ctx, options = {}) {
     }
     if (action === 'archive' && /active/i.test(errorMessage(error))) {
       return failure('the session is running; stop it first or retry with stopActivity', 'bad-request');
+    }
+    if (action === 'attach' && /attach session/i.test(errorMessage(error))) {
+      // The Host message quotes both absolute paths; the phone only needs the
+      // reason, and path-free text keeps the wire free of Host locations.
+      return failure(
+        "this session's working directory is not that project's folder, so it cannot join it",
+        'bad-request',
+      );
     }
     return failure(error);
   }
@@ -2097,7 +2153,18 @@ export function createBridge(ctx, options = {}) {
       }
     },
 
-    /** Create a blank session, optionally bound to an agent preset. */
+    /**
+     * Create a blank session, optionally bound to an agent preset and to a
+     * project.
+     *
+     * `workspaceId` and `cwd` are exclusive on the Host: a Workspace files the
+     * Session under that project (desktop sidebar and phone both group it),
+     * while a bare `cwd` creates a directory-only Session that stays ungrouped.
+     * A `cwd` that is exactly a registered project root is sent as that
+     * project's `workspaceId` instead.
+     *
+     * @returns the wire session (with `workspaceId`) or an error envelope.
+     */
     async createSession(createOptions = {}) {
       try {
         const controller = service('sessionController');
@@ -2108,7 +2175,16 @@ export function createBridge(ctx, options = {}) {
         const preset = createOptions && typeof createOptions.preset === 'string' ? createOptions.preset : '';
         if (preset.length > 0) request.agentPreset = preset;
         const cwd = createOptions && typeof createOptions.cwd === 'string' ? createOptions.cwd.trim() : '';
-        if (cwd.length > 0) request.cwd = cwd;
+        const workspaceId = createOptions && typeof createOptions.workspaceId === 'string'
+          ? createOptions.workspaceId.trim()
+          : '';
+        if (workspaceId.length > 0) {
+          request.workspaceId = workspaceId;
+        } else if (cwd.length > 0) {
+          const project = workspaceForPath(cwd);
+          if (project.length > 0) request.workspaceId = project;
+          else request.cwd = cwd;
+        }
         const created = await controller.create(request);
         const id = typeof created?.sessionId === 'string' ? created.sessionId : '';
         if (!id) return failure('session creation returned no session id', 'internal');
@@ -2126,6 +2202,12 @@ export function createBridge(ctx, options = {}) {
           model: selectionRoute(defaultSelection()),
         }, workspace);
       } catch (error) {
+        if (errorCode(error) === 'workspace/not-found') {
+          return failure('that project does not exist any more; reopen the session sheet', 'not-found');
+        }
+        if (errorCode(error) === 'session/workspace-attach-failed') {
+          return failure('the session was created but could not join that project', 'bad-request');
+        }
         return failure(error);
       }
     },
@@ -2248,6 +2330,43 @@ export function createBridge(ctx, options = {}) {
           return failure('session content search is disabled in this deployment', 'unavailable');
         }
         return failure(error);
+      }
+    },
+
+    /**
+     * Attach one existing Session to a registered project workspace.
+     *
+     * Navigation only: it changes which project section lists the Session, not
+     * the Session's cwd, preset or sandbox. The Host's `attachSession` validates
+     * that the Session's stored cwd resolves to the workspace root, so a Session
+     * created in a subdirectory (or in a temp dir) is refused instead of being
+     * misfiled. This is the repair path for Sessions created before the phone
+     * named a project, and for paths typed by hand.
+     *
+     * @returns `{ ok:true, sessionId, workspaceId }` or an error envelope.
+     */
+    async attachSessionToWorkspace(sessionId, workspaceId) {
+      try {
+        if (!isSessionId(sessionId)) return failure('invalid sessionId', 'bad-request');
+        if (typeof workspaceId !== 'string' || workspaceId.trim().length === 0) {
+          return failure('workspaceId is required', 'bad-request');
+        }
+        const id = workspaceId.trim();
+        const registry = service('workspaceRegistry');
+        if (!registry || typeof registry.get !== 'function') {
+          return failure('projects are unavailable in this deployment', 'internal');
+        }
+        const workspace = registry.get(id);
+        if (workspace === undefined || workspace === null) {
+          return failure('that project does not exist any more; reopen the list', 'not-found');
+        }
+        if (typeof workspace.attachSession !== 'function') {
+          return failure('projects are unavailable in this deployment', 'internal');
+        }
+        await workspace.attachSession(sessionId);
+        return { ok: true, sessionId, workspaceId: id };
+      } catch (error) {
+        return mapWorkspaceFailure(error, 'attach');
       }
     },
 

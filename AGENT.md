@@ -67,7 +67,7 @@ Two halves live in one package:
 |---|---|
 | `index.js` | Host entry: creates bridge + `RemoteMobileServer`, registers DSH web routes and the page bootstrap global |
 | `server.js` | HTTP/WS transport, pairing, cookies, rate limits, push endpoints, listener lifecycle |
-| `server/frames/*.js` | the 30 client frame handlers, grouped by domain and mixed into the server prototype |
+| `server/frames/*.js` | the 31 client frame handlers, grouped by domain and mixed into the server prototype |
 | `protocol.js` | shared wire limits + client frame catalog (Host, mock and SPA) |
 | `bridge.js` | All Host-service interaction (`sessionController`, `agents`, `workspaceRegistry`, `commands`, approvals, questions, attachments) |
 | `auth.js` | Device registry, HMAC cookie signing, PIN/token TTLs and rate limiting |
@@ -113,6 +113,7 @@ development Host; they create and archive throwaway sessions and revoke their ow
 node dev/ui-check.mjs            # headless Chrome against the live SPA (grouping/commands/archived)
 node dev/commands-live.mjs       # live command palette, argument passthrough, forbidden cases
 node dev/session-features-live.mjs
+node dev/project-live.mjs       # create/attach project validation, non-destructive
 node dev/fork-live.mjs          # one small model call; verifies branch-at-seq and cleans up
 node dev/model-effort-live.mjs
 node dev/image-live.mjs

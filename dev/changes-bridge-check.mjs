@@ -13,8 +13,16 @@ const events = [
   { type: 'workspace/changes', seq: 42, time: 2, data: { turn: 3 } },
 ]
 let executed = []
+/** Requests the bridge handed to `sessionController.create` (project grouping). */
+const createdRequests = []
+/** Session ids the fake registry's `attachSession` accepted. */
+const attachedSessions = []
 const services = {
   sessionController: {
+    async create(request) {
+      createdRequests.push(request)
+      return { sessionId: 's1' }
+    },
     async list() {
       return { items: [{ sessionId: 's1', running: false, updatedAt: 5, projections: { values: { title: 'Demo', agentPreset: 'standard', modelSelection: { lastUsed: { provider: 'deepseek', model: 'deepseek-v4.1-flash', reasoningEffort: 'low' } } } } }] }
     },
@@ -108,6 +116,32 @@ const services = {
     archivedSessionIds: [],
     list() {
       return [{ id: 'ws-1', title: 'Personal Agent', path: 'C:\\secret\\repo', sessionIds: ['s1'] }]
+    },
+    get(id) {
+      if (id === 'ws-1') {
+        return {
+          id: 'ws-1',
+          path: 'C:\\secret\\repo',
+          async attachSession(sessionId) {
+            attachedSessions.push(sessionId)
+          },
+        }
+      }
+      if (id === 'ws-2') {
+        return {
+          id: 'ws-2',
+          path: 'C:\\secret\\other',
+          // The Host refuses a Session whose cwd is not the workspace root and
+          // quotes both paths in the message.
+          async attachSession(sessionId) {
+            throw new Error(
+              `cannot attach session '${sessionId}' to workspace 'C:\\secret\\other': `
+              + `its cwd resolves to 'C:\\secret\\repo'`,
+            )
+          },
+        }
+      }
+      return undefined
     },
   },
 }
@@ -209,6 +243,47 @@ try {
   assert.equal(sessionModels[0].pinned, true)
 
   console.log('PASS bridge context/changes/commands checks')
+
+  // ---- Project grouping on create + the "move to project" repair path -------
+  const projectRoot = await bridge.createSession({ cwd: 'C:\\secret\\repo\\' })
+  assert.deepEqual(
+    createdRequests.at(-1),
+    { workspaceId: 'ws-1' },
+    'a registered project root must be sent as workspaceId: the Host files a session under a project only through workspaceId',
+  )
+  assert.equal(projectRoot.workspaceId, 'ws-1', 'the created row must name its project')
+
+  await bridge.createSession({ cwd: 'C:\\temp\\scratch' })
+  assert.deepEqual(
+    createdRequests.at(-1),
+    { cwd: 'C:\\temp\\scratch' },
+    'a directory that is not a project root must stay an ungrouped cwd',
+  )
+
+  await bridge.createSession({ workspaceId: 'ws-1', cwd: 'C:\\somewhere\\else' })
+  assert.deepEqual(
+    createdRequests.at(-1),
+    { workspaceId: 'ws-1' },
+    'a chosen project must win over the directory (the Host rejects both fields)',
+  )
+
+  const attached = await bridge.attachSessionToWorkspace('s1', 'ws-1')
+  assert.equal(attached.ok, true)
+  assert.equal(attached.workspaceId, 'ws-1')
+  assert.deepEqual(attachedSessions, ['s1'], 'attach must call the workspace entity')
+
+  const missing = await bridge.attachSessionToWorkspace('s1', 'ws-missing')
+  assert.equal(missing.ok, false)
+  assert.equal(missing.errorCode, 'not-found', 'an unknown project must answer not-found')
+
+  const misfiled = await bridge.attachSessionToWorkspace('s1', 'ws-2')
+  assert.equal(misfiled.ok, false)
+  assert.equal(misfiled.errorCode, 'bad-request')
+  assert.ok(
+    !/secret/i.test(misfiled.error),
+    'a refused attach must not echo Host paths to the phone',
+  )
+  console.log('PASS bridge project grouping checks')
 } finally {
   bridge.dispose?.()
 }

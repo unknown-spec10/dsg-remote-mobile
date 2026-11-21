@@ -53,6 +53,14 @@ Short rationale for choices that are easy to "clean up" incorrectly.
 
 - **Sessions are grouped by the Host's projects**, matching the desktop sidebar; unknown cwd =
   Ungrouped. The phone does not invent projects or reorder the registry.
+- **Creation names the project, not just its directory.** DSH's `sessionController.create` takes
+  `workspaceId` xor `cwd` and only a named Workspace is attached (`Workspace.attachSession`), so a
+  cwd-only create produced a chat the desktop listed as **Ungrouped** even when the path *was* a
+  project root — the bug that started this design. The phone sends the picked project's
+  `workspaceId`, the bridge promotes a `cwd` that exactly equals a registered project root to that
+  `workspaceId` (older clients, typed paths), and `session.attach` repairs sessions that were
+  already created without one. Attach stays navigation-only and the Host validates that the
+  session's own cwd resolves to the project root.
 - **Archived sessions are hidden by default**, matching the desktop default filter; an explicit
   **Show archived (N)** control is the escape hatch. The old always-visible collapsed footer group
   was removed after user feedback.

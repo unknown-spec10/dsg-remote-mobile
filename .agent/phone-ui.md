@@ -41,8 +41,8 @@ All sheets go through `openSheet(kind)` → `buildSheet()` (clears the body then
 loading spinner can survive under loaded rows (this was the old "Commands buffering" bug).
 Asynchronous handlers rebuild via `buildSheet()`.
 
-Sheets: sessions, new-session, model, reasoning-effort, preset, message actions, menu, attach,
-rename, queue item/edit, diff, commands, command-input, plus dialogs (question/approval/lock).
+Sheets: sessions, new-session, project, model, reasoning-effort, preset, message actions, menu,
+attach, rename, queue item/edit, diff, commands, command-input, plus dialogs (question/approval/lock).
 
 ## Sessions sheet (v20)
 
@@ -58,8 +58,16 @@ rename, queue item/edit, diff, commands, command-input, plus dialogs (question/a
   tapping a row opens the owning session and flashes the card. Session rows carry a needs badge, and
   **All / Needs you / Running** chips filter the list. The pending count also drives the document
   title and the PWA app badge.
-- New-session sheet offers preset rows, project chips (fills the working directory) and a free-text
-  cwd with recent-cwd chips.
+- New-session sheet offers a **Project** chip row (single-select, `No project` first) followed by
+  the preset rows; the chosen project is sent as `workspaceId`, which is the only way DSH files a
+  new session under a project. Below it a free-text working directory with recent-cwd chips is the
+  ungrouped fallback — typing a registered project root re-selects that project automatically
+  (`projectIdForPath`).
+- The session menu has a **Project / Change project** row (`activeProjectId`) that opens the
+  project picker. Pick a project and the phone sends `session.attach`; the Host answers
+  `session.attached` plus a `sessions` refresh, and the chat moves out of **Ungrouped** on both
+  devices. The picker lists every project; a session can join only the project whose folder is its
+  working directory, so the Host may refuse the pick (friendly error toast, no path echoed).
 
 ## New session flow
 
