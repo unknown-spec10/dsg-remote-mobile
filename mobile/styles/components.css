@@ -383,16 +383,17 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: calc(6px + var(--safe-t)) calc(10px + var(--safe-r)) 2px
-    calc(10px + var(--safe-l));
-  min-height: 52px;
+  /* Roomier than a tabbed header: the title + status block needs air above and
+     below now that the second row is gone. */
+  padding: calc(8px + var(--safe-t)) calc(12px + var(--safe-r)) 10px
+    calc(12px + var(--safe-l));
+  min-height: 56px;
 }
 
-/* The header is a symmetric three-part row: [left cluster] [title] [right
-   cluster]. The left cluster carries a non-interactive spacer exactly one icon
-   button wide, so both side clusters measure the same and the title block — and
-   the status line under it — sits on the viewport centre line without absolute
-   positioning over the buttons. */
+/* The header is a symmetric three-part row: [navigation: drawer + activity]
+   [title] [actions: new + overflow]. Both clusters hold exactly two 44px
+   buttons, so the title block — and the status line under it — sits on the
+   viewport centre line without absolute positioning. */
 .topbar-side {
   display: flex;
   align-items: center;
@@ -402,13 +403,6 @@
 
 .topbar .iconbtn {
   width: var(--topbar-btn);
-}
-
-.topbar-spacer {
-  display: block;
-  width: var(--topbar-btn);
-  height: 1px;
-  flex: none;
 }
 
 .titleblock {
@@ -948,6 +942,13 @@
   flex: 1;
 }
 
+.turn-head {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+}
+
 .turn-label {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -958,8 +959,12 @@
   color: var(--text-3);
 }
 
-.turn-activity.is-failed .turn-label {
+/* Only the failure count is tinted: a turn that failed one tool out of twenty
+   is still a normal turn, not an error state. */
+.turn-fail {
+  flex: none;
   color: var(--danger-ink);
+  white-space: nowrap;
 }
 
 .turn-sub {

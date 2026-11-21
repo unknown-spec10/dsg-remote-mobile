@@ -2358,11 +2358,8 @@ import {
     var stats = turnToolStats(item);
     var hasReasoning = !!item.reasoning;
     var toolSummary =
-      'Used ' +
-      stats.count +
-      ' ' +
-      summarizeToolNames(stats.names) +
-      (stats.failed > 0 ? ' · ' + stats.failed + ' failed' : '');
+      'Used ' + stats.count + ' ' + summarizeToolNames(stats.names);
+    var failText = stats.failed > 0 ? '· ' + stats.failed + ' failed' : '';
     var show = stats.count > 0 || hasReasoning;
     item.turnEl.hidden = !show;
     if (!show) {
@@ -2392,6 +2389,10 @@ import {
     }
     if (item.turnLabelEl && item.turnLabelEl.textContent !== label) {
       item.turnLabelEl.textContent = label;
+    }
+    if (item.turnFailEl) {
+      if (item.turnFailEl.textContent !== failText) item.turnFailEl.textContent = failText;
+      item.turnFailEl.hidden = failText.length === 0;
     }
     if (item.turnSubEl) {
       if (item.turnSubEl.textContent !== sub) item.turnSubEl.textContent = sub;
@@ -4449,7 +4450,12 @@ import {
       el(
         'span',
         { class: 'turn-text' },
-        el('span', { class: 'turn-label' }),
+        el(
+          'span',
+          { class: 'turn-head' },
+          el('span', { class: 'turn-label' }),
+          el('span', { class: 'turn-fail', hidden: '' })
+        ),
         el('span', { class: 'turn-sub', hidden: '' })
       ),
       el('span', { class: 'turn-chevron' }, icon('chevron-down'))
@@ -4527,6 +4533,7 @@ import {
     item.mdEl = md;
     item.turnEl = activity;
     item.turnLabelEl = activity.querySelector('.turn-label');
+    item.turnFailEl = activity.querySelector('.turn-fail');
     item.turnSubEl = activity.querySelector('.turn-sub');
     item.turnDetailEl = detail;
     item.reasonBody = reasonBody;

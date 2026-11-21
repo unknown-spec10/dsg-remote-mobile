@@ -101,13 +101,14 @@ without confirmation it offers **Check sessions** and **Create another**. Leavin
 - **One quiet line per turn, thinking-first.** Each assistant message owns a
   `.turn-activity` disclosure. The heading is the reasoning line (`Thinking · 4s` while it
   streams, `Thought 12s` once settled); the tool work sits on the dim `.turn-sub` line
-  (`Used 21 Shell, Edit` — first-seen names, capped at four with `+N`, `· N failed` on
-  failures — or `Working · Shell — git status` while one runs). A turn with tools but no
-  reasoning promotes the summary to the heading. Tapping it opens `.turn-detail`, which
-  holds the reasoning markdown (`.reasoning-body`) and the per-tool cards
-  (`.turn-steps`); the label updates live from `turnToolStats()`. The old `<details
-  class="reasoning">` block and its rail are gone — expanding the turn is the single way to
-  inspect it.
+  (`Used 21 Shell, Edit` — first-seen names, capped at four with `+N` — or
+  `Working · Shell — git status` while one runs). A turn with tools but no reasoning promotes
+  the summary to the heading. Failures add a separate `.turn-fail` chunk (`· 2 failed`) that
+  is the only red part: one failed tool does not turn a whole turn into an error. Tapping the
+  line opens `.turn-detail`, which holds the reasoning markdown (`.reasoning-body`) and the
+  per-tool cards (`.turn-steps`); the label updates live from `turnToolStats()`. The old
+  `<details class="reasoning">` block and its rail are gone — expanding the turn is the single
+  way to inspect it.
 - **Grouping runs in both directions.** `model/turns.js` (`groupTurns`) is applied by
   `renderTranscript`: DSH records tool events before the assistant row that closes a turn,
   so tools are joined to the assistant row that follows them (or the one they follow, for a
@@ -121,7 +122,7 @@ without confirmation it offers **Check sessions** and **Create another**. Leavin
 - **Message actions are tap-revealed.** `Copy` and the timestamp live in `.msg-foot`, which
   is `display: none` until the message body is tapped (`.is-actions-shown`). Long-press
   still opens the message action sheet.
-- The header is a single row — drawer · title/status · Activity toggle · new · overflow. The
+- The header is a single row — drawer · Activity · title/status · new · overflow. The
   Activity view is a toggle (`#btn-activity`, `aria-pressed`, badge dot) rather than a tab
   row; `setView()` binds both directions.
 - The composer meta row (`#composer-meta`) only renders when it says something (upload,

@@ -167,12 +167,14 @@ try {
       folded: !!host,
       label: label ? label.textContent : '',
       detailHidden: host ? host.querySelector('.turn-detail').hidden : null,
+      failHidden: host ? host.querySelector('.turn-fail')?.hidden : null,
       hostKind: host && host.__rmItem ? host.__rmItem.kind : null,
     };
   })()`)
   check('no tool card renders at the top level', foldedHistory.topLevel, 0)
   check('tools-first history folds into one turn', foldedHistory.folded, true)
   check('the folded turn counts its tools', foldedHistory.label, 'Used 3 pwsh, read')
+  check('the folded turn hides the failure suffix', foldedHistory.failHidden, true)
   check('the folded turn starts collapsed', foldedHistory.detailHidden, true)
   check('the fold belongs to the closing assistant row', foldedHistory.hostKind, 'assistant')
 

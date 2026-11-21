@@ -191,7 +191,7 @@ glassmorphism, no webfonts, no icon sheet — only inline SVG.
   states. Every primary control (icon buttons, the Activity toggle, send/stop, sheet rows,
   jump pill, approval buttons, PIN submit, per-message actions) reaches 44 px; secondary
   controls get invisible hit-area expansion.
-- The header is one symmetric row — drawer · title/status · Activity toggle · new ·
+- The header is one symmetric row — drawer · Activity · title/status · new ·
   overflow — with a non-interactive spacer exactly one icon button wide on the left, so the
   title block and its status line are truly centred (measured centre offset 0 px at
   320/360/390/412 in both themes) while long titles ellipsize between the icons.
@@ -1244,7 +1244,7 @@ Run from a checkout of this plugin:
   - a settled question card from history renders one summary line (`Answered`, `Staging +1
     more`) with its body hidden; a card answered live stays open, folds on tap, reopens on a
     second tap;
-  - the header is one row (drawer · title/status · Activity toggle · new · overflow) and the
+  - the header is one row (drawer · Activity · title/status · new · overflow) and the
     Activity toggle round-trips both views without a tab row;
   - the composer meta row is absent while idle and returns with Queue/Steer while a turn runs.
 - **Attachment pass** (same headless Chromium harness, against the mock upload endpoint with

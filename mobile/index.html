@@ -245,17 +245,16 @@
         <button class="iconbtn" id="btn-sessions" type="button" aria-label="Sessions" aria-haspopup="dialog">
           <svg class="icon" aria-hidden="true"><use href="#i-drawer"></use></svg>
         </button>
-        <span class="topbar-spacer" aria-hidden="true"></span>
+        <button class="iconbtn" id="btn-activity" type="button" aria-label="Show activity" aria-pressed="false" aria-controls="view-activity">
+          <svg class="icon" aria-hidden="true"><use href="#i-activity"></use></svg>
+          <span class="activity-badge" id="activity-badge" hidden></span>
+        </button>
       </div>
       <div class="titleblock">
         <h1 class="session-title" id="session-title">Sessions</h1>
         <p class="session-sub"><span class="statusdot" id="status-dot" aria-hidden="true"></span><span id="session-state">Connecting…</span></p>
       </div>
       <div class="topbar-side topbar-actions">
-        <button class="iconbtn" id="btn-activity" type="button" aria-label="Show activity" aria-pressed="false" aria-controls="view-activity">
-          <svg class="icon" aria-hidden="true"><use href="#i-activity"></use></svg>
-          <span class="activity-badge" id="activity-badge" hidden></span>
-        </button>
         <button class="iconbtn" id="btn-new" type="button" aria-label="New session" aria-haspopup="dialog">
           <svg class="icon" aria-hidden="true"><use href="#i-compose"></use></svg>
         </button>

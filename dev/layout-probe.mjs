@@ -1,6 +1,7 @@
 // One-off layout diagnostic: drives a real headless Chrome against the live
 // phone SPA at a phone viewport, then reports any horizontal overflow and takes
 // a screenshot. Uses only Node built-ins (global WebSocket + fetch).
+import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { mkdtempSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -169,7 +170,14 @@ async function main() {
       };
     })()`
     const evaluated = await send('Runtime.evaluate', { expression, returnByValue: true }, sessionId)
-    console.log(JSON.stringify(evaluated.result.value, null, 2))
+    const metrics = evaluated.result.value
+    console.log(JSON.stringify(metrics, null, 2))
+    assert.deepEqual(metrics.offenders, [], `${metrics.innerWidth}px: elements overflow the viewport`)
+    assert.ok(
+      Math.abs(metrics.titleCenterOffset ?? 99) <= 1,
+      `${metrics.innerWidth}px: title block is ${metrics.titleCenterOffset}px off centre (side clusters must balance)`,
+    )
+    console.log(`PASS layout ${metrics.innerWidth}px (no overflow, title centred)`)
 
     const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false }, sessionId)
     writeFileSync(OUT, Buffer.from(shot.data, 'base64'))
