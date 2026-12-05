@@ -254,8 +254,8 @@ the phone (the bridge only reports the `continued` outcome), so a timed card sho
 
 There are two different numbers:
 
-- **Product version** (`0.0.1`) lives in the six places enforced by `release-check`. It only
-  changes for a deliberate major release.
+- **Product version** (`0.0.7`) lives in the six places enforced by `release-check`. It only
+  changes for a deliberate release bump.
 - **Shell revision** is a content hash derived by `server.js` at listener start. Source files use
   `?v=1` and `dsh-remote-v1` as placeholders; the server rewrites `index.html`, module imports and
   `sw.js` (cache name + PRECACHE URLs) to the hash. Minor edits therefore refresh phones without

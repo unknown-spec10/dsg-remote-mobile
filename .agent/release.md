@@ -11,8 +11,9 @@
 
 ## Version policy
 
-The product version is **0.0.1** and changes only for a deliberate major release. Minor
-changes do not touch it. When you do bump it, update all six places (release-check enforces
+The product version is **0.0.7** and changes only for a deliberate release bump. Minor
+changes do not touch it; a published npm version must exceed the last published one.
+When you do bump it, update all six places (release-check enforces
 agreement):
 
 1. `package.json` → `version`

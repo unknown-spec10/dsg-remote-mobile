@@ -102,7 +102,7 @@ Short rationale for choices that are easy to "clean up" incorrectly.
   killing DSH; full restarts are the user's action. Client-module changes need a page reload.
 - **The desktop app owns the `desktop` profile.** Its recovery action resets bundles and the user
   patch (with a `.bak-*`); always restore after a recovery.
-- **Product version changes only for majors** (six files, `release-check` contract); the shell
+- **Product version changes only for deliberate release bumps** (six files, `release-check` contract); the shell
   revision is a content hash. Published npm versions are
   immutable — fix forward with a patch release.
 - **Screenshots, README and GitHub raw URLs** are part of the release; regenerate/web URLs must

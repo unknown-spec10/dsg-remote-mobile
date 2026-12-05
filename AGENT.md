@@ -41,7 +41,7 @@ Two halves live in one package:
    `name: '@deep-podder/dsh-remote-mobile'`; the scoped rename must be kept in sync with
    `package.json`. Renaming the package requires updating the profile dependency/junction too
    (see `.agent/deployment.md`).
-3. **Product version is 0.0.1 and only moves for a major release.** It lives in six places:
+3. **Product version is 0.0.7 and only moves for a deliberate release bump.** It lives in six places:
    `package.json`, `index.js`, `server.js`, `mobile/app.js` (`FALLBACK_VERSION`),
    `mobile/mock-server.js`, and the PROTOCOL example. `release-check` fails on drift.
    The SPA cache key is **not** this number: it is a content hash derived at server start, with

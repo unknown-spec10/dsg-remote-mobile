@@ -408,7 +408,7 @@ parent `sessionId`; the SPA refreshes the catalog/transcript instead of streamin
 ### Server → Client
 
 ```jsonc
-{ "type": "ready", "version": "0.0.1", "server": { "name", "port" },
+{ "type": "ready", "version": "0.0.7", "server": { "name", "port" },
   "device": { "id", "name", "canApprove": true }, "sessions": [], "workspaces": [],
   "activeSessionId": null, "queue": [],
   "limits": { "image": { "maxBytes", "maxDimension", "maxImages",

@@ -29,7 +29,7 @@ import { settingsFrameMethods, settingsFrameMap } from './server/frames/settings
 import { historyFrameMethods, historyFrameMap } from './server/frames/history.js'
 import { subagentsFrameMethods, subagentsFrameMap } from './server/frames/subagents.js'
 
-const VERSION = '0.0.1'
+const VERSION = '0.0.7'
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 const MAX_MESSAGE_BYTES = 1024 * 1024
 const MAX_BODY_BYTES = 64 * 1024
